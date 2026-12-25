@@ -44,4 +44,8 @@ npm run ios      # iOS simulator / device
 ```
 
 ## Deploying Website to Vercel
-Deploy this repository directly to Vercel — `vercel.json` builds with `npx expo export --platform web` and wires `/api/news` and `/api/digest` serverless functions automatically (set `GEMINI_API_KEY` in Vercel Environment Variables if desired).
+Deploy this repository directly to Vercel — `vercel.json` builds with `npx expo export --platform web` and wires `/api/news`, `/api/digest`, and `/api/leaderboard` serverless functions automatically.
+
+### Environment Variables (optional)
+- `GEMINI_API_KEY`: unlocks AI Deep Briefs & Mains answer feedback in `/api/digest`.
+- `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` (or Vercel KV aliases `KV_REST_API_URL` & `KV_REST_API_TOKEN`): enables permanent, real multi-user global rankings across serverless instances on `/api/leaderboard`. Locally, `npm run api` persists real submissions to `server/data/leaderboard.json` automatically (gitignored).
