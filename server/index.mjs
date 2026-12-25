@@ -36,13 +36,25 @@ function readJsonBody(req) {
   });
 }
 
-async function callGeminiUpscDigest({ title, description, feedLabel, gsPaper }) {
+async function callGeminiUpscDigest(body) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return { enhanced: false, reason: 'GEMINI_API_KEY not configured' };
   }
 
-  const prompt = `You are a UPSC Civil Services mentor. Summarize this Hindustan Times news item for UPSC CSE Prelims + Mains.
+  const mode = body.mode || 'article-digest';
+  let prompt = '';
+  if (mode === 'mains-eval') {
+    const { question = '', answerText = '', gsPaper = 'GS-II', wordLimit = 150 } = body;
+    prompt = `You are a senior UPSC CSE Mains evaluator. Evaluate this student answer for ${gsPaper} (${wordLimit} word target).
+Question: ${question}
+Answer: ${answerText}
+
+Return strict JSON with key:
+- "feedback": a crisp, constructive 5-7 line evaluation covering Strengths, Missing Dimensions/Articles/Data, Structure & Word-Limit Adherence, and Estimated Band (out of 10 or 15).`;
+  } else {
+    const { title = '', description = '', feedLabel = '', gsPaper = 'GS-II' } = body;
+    prompt = `You are a UPSC Civil Services mentor. Summarize this Hindustan Times news item for UPSC CSE Prelims + Mains.
 Title: ${title}
 Section: ${feedLabel}
 Default GS Paper: ${gsPaper}
@@ -50,9 +62,13 @@ Summary: ${description}
 
 Return strict JSON with keys:
 - "gsPaper": one of "GS-I", "GS-II", "GS-III", "GS-IV", "Prelims"
+- "syllabusSubtopic": concise UPSC syllabus subtopic label
 - "bulletins": array of 4 concise bullet points (Context, Constitutional/Institutional/Economic Angle, Key Facts, Way Forward)
 - "prelimsFact": 1 crisp Prelims-ready factual takeaway sentence
-- "mainsAngle": 1 crisp Mains answer-writing perspective sentence`;
+- "prelimsFocus": 1 sentence highlighting what Prelims facts/bodies/maps to revise
+- "mainsAngle": 1 crisp Mains answer-writing perspective sentence
+- "mainsDimensions": array of 3-4 analytical dimensions for Mains GS answers`;
+  }
 
   const resp = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -131,9 +147,10 @@ const server = http.createServer(async (req, res) => {
   res.end(
     JSON.stringify({
       ok: true,
-      service: 'UPSC Hindustan Times Collector & Digest Proxy',
+      service: 'UPSC Prep Studio — HT Collector & Gemini Digest Proxy',
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
       feeds: Object.keys(HT_FEED_URLS),
+      modes: ['article-digest', 'mains-eval'],
     })
   );
 });
@@ -141,4 +158,3 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`UPSC News Proxy listening on http://localhost:${PORT}`);
 });
-

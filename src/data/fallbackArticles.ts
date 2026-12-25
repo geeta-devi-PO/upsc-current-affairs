@@ -56,7 +56,12 @@ const SAMPLE_ITEMS = [
 
 export function getSeedArticles(): HtArticle[] {
   return SAMPLE_ITEMS.map((item) => {
-    const analyzed = analyzeArticleForUpsc(item.title, item.description, item.feedSlug);
+    const analyzed = analyzeArticleForUpsc(
+      item.title,
+      item.description,
+      item.feedSlug,
+      item.link
+    );
     return {
       ...item,
       publishedTs: Date.parse(item.pubDate) || Date.now(),

@@ -11,8 +11,21 @@ export default async function handler(req, res) {
     return res.status(200).json({ enhanced: false, reason: 'GEMINI_API_KEY not configured' });
   }
 
-  const { title = '', description = '', feedLabel = '', gsPaper = 'GS-II' } = req.body || {};
-  const prompt = `You are a UPSC Civil Services mentor. Summarize this Hindustan Times news item for UPSC CSE Prelims + Mains.
+  const body = req.body || {};
+  const mode = body.mode || 'article-digest';
+
+  let prompt = '';
+  if (mode === 'mains-eval') {
+    const { question = '', answerText = '', gsPaper = 'GS-II', wordLimit = 150 } = body;
+    prompt = `You are a senior UPSC CSE Mains evaluator. Evaluate this student answer for ${gsPaper} (${wordLimit} word target).
+Question: ${question}
+Answer: ${answerText}
+
+Return strict JSON with key:
+- "feedback": a crisp, constructive 5-7 line evaluation covering Strengths, Missing Dimensions/Articles/Data, Structure & Word-Limit Adherence, and Estimated Band (out of 10 or 15).`;
+  } else {
+    const { title = '', description = '', feedLabel = '', gsPaper = 'GS-II' } = body;
+    prompt = `You are a UPSC Civil Services mentor. Summarize this Hindustan Times news item for UPSC CSE Prelims + Mains.
 Title: ${title}
 Section: ${feedLabel}
 Default GS Paper: ${gsPaper}
@@ -20,9 +33,13 @@ Summary: ${description}
 
 Return strict JSON with keys:
 - "gsPaper": one of "GS-I", "GS-II", "GS-III", "GS-IV", "Prelims"
+- "syllabusSubtopic": concise UPSC syllabus subtopic label
 - "bulletins": array of 4 concise bullet points (Context, Constitutional/Institutional/Economic Angle, Key Facts, Way Forward)
 - "prelimsFact": 1 crisp Prelims-ready factual takeaway sentence
-- "mainsAngle": 1 crisp Mains answer-writing perspective sentence`;
+- "prelimsFocus": 1 sentence highlighting what Prelims facts/bodies/maps to revise
+- "mainsAngle": 1 crisp Mains answer-writing perspective sentence
+- "mainsDimensions": array of 3-4 analytical dimensions for Mains GS answers`;
+  }
 
   try {
     const resp = await fetch(
@@ -48,4 +65,3 @@ Return strict JSON with keys:
     });
   }
 }
-

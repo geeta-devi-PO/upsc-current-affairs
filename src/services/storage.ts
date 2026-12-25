@@ -1,65 +1,132 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { HtArticle, QuizAttempt } from '../types';
+import type {
+  BookmarkedQuestion,
+  HtArticle,
+  MainsAttempt,
+  QuestionAttemptRecord,
+  QuizAttempt,
+  RevisionReminder,
+  StudySettings,
+} from '../types';
+import { hydrateArticle } from './upscAnalyzer';
 
 const KEYS = {
   articles: 'upsc_ht_cached_articles_v1',
   bookmarks: 'upsc_ht_bookmarks_v1',
   attempts: 'upsc_ht_quiz_attempts_v1',
   proxyUrl: 'upsc_ht_proxy_url_v1',
+  questionRecords: 'upsc_question_records_v1',
+  bookmarkedQuestions: 'upsc_bookmarked_questions_v1',
+  reminders: 'upsc_revision_reminders_v1',
+  mainsAttempts: 'upsc_mains_attempts_v1',
+  mainsDrafts: 'upsc_mains_drafts_v1',
+  settings: 'upsc_study_settings_v1',
 };
 
-export async function loadCachedArticles(): Promise<HtArticle[]> {
+export const DEFAULT_STUDY_SETTINGS: StudySettings = {
+  dailyMcqGoal: 15,
+  dailyReminderTime: '07:30',
+  instantExplanation: true,
+  showExamTimer: true,
+};
+
+async function readJson<T>(key: string, fallback: T): Promise<T> {
   try {
-    const raw = await AsyncStorage.getItem(KEYS.articles);
-    return raw ? (JSON.parse(raw) as HtArticle[]) : [];
+    const raw = await AsyncStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
-    return [];
+    return fallback;
   }
+}
+
+async function writeJson<T>(key: string, value: T): Promise<void> {
+  try {
+    await AsyncStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function loadCachedArticles(): Promise<HtArticle[]> {
+  const raw = await readJson<HtArticle[]>(KEYS.articles, []);
+  return raw.map((item) => hydrateArticle(item));
 }
 
 export async function saveCachedArticles(articles: HtArticle[]): Promise<void> {
-  try {
-    await AsyncStorage.setItem(KEYS.articles, JSON.stringify(articles.slice(0, 120)));
-  } catch {
-    // Ignore storage quota errors
-  }
+  await writeJson(KEYS.articles, articles.slice(0, 120));
 }
 
 export async function loadBookmarks(): Promise<HtArticle[]> {
-  try {
-    const raw = await AsyncStorage.getItem(KEYS.bookmarks);
-    return raw ? (JSON.parse(raw) as HtArticle[]) : [];
-  } catch {
-    return [];
-  }
+  const raw = await readJson<HtArticle[]>(KEYS.bookmarks, []);
+  return raw.map((item) => hydrateArticle(item));
 }
 
 export async function saveBookmarks(bookmarks: HtArticle[]): Promise<void> {
-  try {
-    await AsyncStorage.setItem(KEYS.bookmarks, JSON.stringify(bookmarks));
-  } catch {
-    // Ignore storage quota errors
-  }
+  await writeJson(KEYS.bookmarks, bookmarks);
 }
 
 export async function loadQuizAttempts(): Promise<QuizAttempt[]> {
-  try {
-    const raw = await AsyncStorage.getItem(KEYS.attempts);
-    return raw ? (JSON.parse(raw) as QuizAttempt[]) : [];
-  } catch {
-    return [];
-  }
+  return readJson<QuizAttempt[]>(KEYS.attempts, []);
 }
 
 export async function saveQuizAttempt(attempt: QuizAttempt): Promise<QuizAttempt[]> {
   const existing = await loadQuizAttempts();
-  const next = [attempt, ...existing].slice(0, 30);
-  try {
-    await AsyncStorage.setItem(KEYS.attempts, JSON.stringify(next));
-  } catch {
-    // Ignore storage errors
-  }
+  const next = [attempt, ...existing].slice(0, 50);
+  await writeJson(KEYS.attempts, next);
   return next;
+}
+
+export async function loadQuestionRecords(): Promise<QuestionAttemptRecord[]> {
+  return readJson<QuestionAttemptRecord[]>(KEYS.questionRecords, []);
+}
+
+export async function saveQuestionRecords(
+  records: QuestionAttemptRecord[]
+): Promise<void> {
+  await writeJson(KEYS.questionRecords, records.slice(0, 400));
+}
+
+export async function loadBookmarkedQuestions(): Promise<BookmarkedQuestion[]> {
+  return readJson<BookmarkedQuestion[]>(KEYS.bookmarkedQuestions, []);
+}
+
+export async function saveBookmarkedQuestions(
+  items: BookmarkedQuestion[]
+): Promise<void> {
+  await writeJson(KEYS.bookmarkedQuestions, items.slice(0, 200));
+}
+
+export async function loadReminders(): Promise<RevisionReminder[]> {
+  return readJson<RevisionReminder[]>(KEYS.reminders, []);
+}
+
+export async function saveReminders(items: RevisionReminder[]): Promise<void> {
+  await writeJson(KEYS.reminders, items.slice(0, 150));
+}
+
+export async function loadMainsAttempts(): Promise<MainsAttempt[]> {
+  return readJson<MainsAttempt[]>(KEYS.mainsAttempts, []);
+}
+
+export async function saveMainsAttempts(items: MainsAttempt[]): Promise<void> {
+  await writeJson(KEYS.mainsAttempts, items.slice(0, 100));
+}
+
+export async function loadMainsDrafts(): Promise<Record<string, string>> {
+  return readJson<Record<string, string>>(KEYS.mainsDrafts, {});
+}
+
+export async function saveMainsDrafts(drafts: Record<string, string>): Promise<void> {
+  await writeJson(KEYS.mainsDrafts, drafts);
+}
+
+export async function loadStudySettings(): Promise<StudySettings> {
+  const saved = await readJson<Partial<StudySettings>>(KEYS.settings, {});
+  return { ...DEFAULT_STUDY_SETTINGS, ...saved };
+}
+
+export async function saveStudySettings(settings: StudySettings): Promise<void> {
+  await writeJson(KEYS.settings, settings);
 }
 
 export async function loadProxyUrl(): Promise<string> {
@@ -77,4 +144,3 @@ export async function saveProxyUrl(url: string): Promise<void> {
     // Ignore storage errors
   }
 }
-

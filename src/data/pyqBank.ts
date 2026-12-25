@@ -1,0 +1,368 @@
+import type { QuizQuestion } from '../types';
+
+/**
+ * Curated PYQ-linked MCQs inspired by recurring UPSC CSE Prelims themes.
+ * Transparently labeled with exam trend references (not verbatim copyrighted quotes).
+ */
+export const PYQ_LINKED_BANK: QuizQuestion[] = [
+  {
+    id: 'pyq-art282-grants',
+    articleTitle: 'High Court reviews constitutional scope of state welfare cash schemes ahead of polls',
+    articleLink: 'https://www.indiacode.nic.in/',
+    gsPaper: 'GS-II',
+    topicKey: 'polity-constitution-judiciary',
+    topicLabel: 'Polity & Governance',
+    difficulty: 'Moderate',
+    questionType: 'pyq',
+    isPyqLinked: true,
+    pyqRef: 'PYQ-Linked · UPSC Prelims 2019–2023 trend (Fiscal Federalism)',
+    prompt:
+      'With reference to Article 282 of the Constitution of India, consider the following statements:',
+    statements: [
+      'Both the Union and a State may make grants for any public purpose, even if the purpose is not within the legislative competence of Parliament or that State Legislature.',
+      'Unlike Article 275 grants, grants under Article 282 are mandatory upon the recommendations of the Finance Commission.',
+    ],
+    options: ['1 only', '2 only', 'Both 1 and 2', 'Neither 1 nor 2'],
+    correctIndex: 0,
+    explanation:
+      'Article 282 empowers both the Union and States to make discretionary grants for any "public purpose" regardless of legislative list boundaries. Statutory grants-in-aid based on Finance Commission recommendations fall under Article 275, not Article 282.',
+    optionExplanations: [
+      'Correct. Statement 1 accurately states the text of Article 282 ("any public purpose, notwithstanding that the purpose is not one with respect to which Parliament or the Legislature of the State may make laws"), while Statement 2 confuses Art. 282 with Art. 275.',
+      'Incorrect. Statement 1 is true, whereas Statement 2 wrongly describes discretionary grants under Article 282 as mandatory Finance Commission grants (which are governed by Article 275).',
+      'Incorrect. Statement 2 is false because Article 282 grants are discretionary, not mandatory Finance Commission-linked statutory grants.',
+      'Incorrect. Statement 1 is a direct constitutional provision under Article 282 and is completely accurate.',
+    ],
+    staticRefs: ['M. Laxmikanth — Centre-State Relations (Financial Relations)', 'Constitution of India: Articles 275 & 282'],
+    sourceRefs: [
+      { label: 'India Code — Constitution', type: 'official', url: 'https://www.indiacode.nic.in/' },
+      { label: 'PRS Legislative Research', type: 'legislature', url: 'https://prsindia.org/' },
+    ],
+    sourceDate: 'Static + Current Link',
+  },
+  {
+    id: 'pyq-puttaswamy-privacy',
+    articleTitle: 'Govt proposes interoperability, portability in messaging apps, verification of online accounts',
+    articleLink: 'https://www.sci.gov.in/',
+    gsPaper: 'GS-II',
+    topicKey: 'digital-governance-telecom',
+    topicLabel: 'Governance & Digital Policy',
+    difficulty: 'Hard',
+    questionType: 'pyq',
+    isPyqLinked: true,
+    pyqRef: 'PYQ-Linked · UPSC Prelims 2018 & 2021 trend (Fundamental Rights)',
+    prompt:
+      'In the context of digital account verification and encryption regulation, consider the following components of the proportionality test affirmed in K.S. Puttaswamy v. Union of India:',
+    statements: [
+      'Legality — the restriction must be backed by a valid law.',
+      'Need / Legitimate Aim — it must pursue a legitimate state goal.',
+      'Proportionality — there must be a rational nexus between the measure and goal, using the least intrusive means.',
+      'Prior Parliamentary Supermajority — any digital privacy restriction requires a two-thirds majority amendment under Article 368.',
+    ],
+    options: [
+      'Only one statement is correct',
+      'Only two statements are correct',
+      'Only three statements are correct',
+      'All four statements are correct',
+    ],
+    correctIndex: 2,
+    explanation:
+      'The Supreme Court laid down the classic threefold/fourfold proportionality test: legality (existence of law), legitimate state aim, rational nexus/proportionality (least restrictive means), and procedural safeguards. It does NOT require a two-thirds constitutional amendment.',
+    optionExplanations: [
+      'Incorrect. Statements 1, 2, and 3 are all integral pillars of the Puttaswamy proportionality test — far more than just one.',
+      'Incorrect. Not two, but three statements (1, 2, and 3) correctly reflect the Supreme Court doctrine on restricting Article 21 privacy.',
+      'Correct. Statements 1, 2, and 3 are correct; Statement 4 is incorrect because ordinary valid legislation meeting proportionality suffices—no Article 368 constitutional amendment is mandated.',
+      'Incorrect. Statement 4 is false; reasonable restrictions on Fundamental Rights do not require a two-thirds supermajority under Article 368.',
+    ],
+    staticRefs: ['M. Laxmikanth — Fundamental Rights (Art. 19 & 21)', 'K.S. Puttaswamy Judgment (2017)'],
+    sourceRefs: [
+      { label: 'Supreme Court of India', type: 'judiciary', url: 'https://www.sci.gov.in/' },
+      { label: 'MeitY Official Portal', type: 'official', url: 'https://www.meity.gov.in/' },
+    ],
+    sourceDate: 'Static + Current Link',
+  },
+  {
+    id: 'pyq-rbi-bond-yield',
+    articleTitle: 'RBI liquidity operations and inflation outlook guide sovereign bond yields in Q3',
+    articleLink: 'https://www.rbi.org.in/',
+    gsPaper: 'GS-III',
+    topicKey: 'economy-monetary-fiscal',
+    topicLabel: 'Indian Economy',
+    difficulty: 'Moderate',
+    questionType: 'pyq',
+    isPyqLinked: true,
+    pyqRef: 'PYQ-Linked · UPSC Prelims 2021–2023 trend (G-Secs & Monetary Policy)',
+    prompt:
+      'Which of the following statements best describes the relationship between market prices of existing government bonds (G-Secs) and their yields?',
+    statements: [
+      'When the RBI sells government securities through Open Market Operations (OMO) to absorb liquidity, market bond prices tend to fall and bond yields rise.',
+      'Bond prices and bond yields move inversely to each other in the secondary market.',
+    ],
+    options: ['1 only', '2 only', 'Both 1 and 2', 'Neither 1 nor 2'],
+    correctIndex: 2,
+    explanation:
+      'Bond prices and yields share an inverse relationship because the fixed coupon divided by a lower market price produces a higher yield. When RBI conducts OMO sales, higher bond supply pushes prices down and yields up.',
+    optionExplanations: [
+      'Incorrect. Statement 2 is also true—bond yields and prices always move inversely for fixed-coupon government securities.',
+      'Incorrect. Statement 1 is also accurate because OMO sales increase supply of G-Secs, lowering their prices and raising yields.',
+      'Correct. Both statements accurately describe G-Sec secondary market mechanics and RBI Open Market Operations.',
+      'Incorrect. Both statements are core macroeconomic facts repeatedly tested by UPSC.',
+    ],
+    staticRefs: ['NCERT Class XII — Macroeconomics (Money & Banking)', 'Ramesh Singh — Monetary Policy Instruments'],
+    sourceRefs: [
+      { label: 'Reserve Bank of India', type: 'institution', url: 'https://www.rbi.org.in/' },
+      { label: 'Union Budget Portal', type: 'official', url: 'https://www.indiabudget.gov.in/' },
+    ],
+    sourceDate: 'Static + Current Link',
+  },
+  {
+    id: 'pyq-rbi-mpc-easy',
+    articleTitle: 'RBI liquidity operations and inflation outlook guide sovereign bond yields in Q3',
+    articleLink: 'https://www.rbi.org.in/',
+    gsPaper: 'GS-III',
+    topicKey: 'economy-monetary-fiscal',
+    topicLabel: 'Indian Economy',
+    difficulty: 'Easy',
+    questionType: 'pyq',
+    isPyqLinked: true,
+    pyqRef: 'PYQ-Linked · UPSC Prelims 2017–2022 trend (Inflation Targeting)',
+    prompt:
+      'Under the flexible inflation targeting framework in India, who determines the policy repo rate required to achieve the Consumer Price Index (CPI) inflation target?',
+    options: [
+      'Union Ministry of Finance through the Financial Stability Council',
+      'Monetary Policy Committee (MPC) under the Reserve Bank of India',
+      'NITI Aayog Macroeconomic Advisory Board',
+      'Parliamentary Standing Committee on Finance',
+    ],
+    correctIndex: 1,
+    explanation:
+      'The 6-member Monetary Policy Committee (MPC), constituted under Section 45ZB of the amended RBI Act, 1934 (and chaired by the RBI Governor), fixes the policy repo rate to keep CPI inflation within 4% ± 2%.',
+    optionExplanations: [
+      'Incorrect. The Finance Ministry notifies the inflation target in consultation with RBI, but does not directly vote on the repo rate; FSDC focuses on systemic financial stability.',
+      'Correct. The statutory 6-member Monetary Policy Committee (3 RBI + 3 Government-nominated) chaired by the RBI Governor sets the benchmark repo rate.',
+      'Incorrect. NITI Aayog is an advisory policy think tank with no statutory authority over monetary policy or repo rates.',
+      'Incorrect. The Parliamentary Standing Committee exercises legislative oversight, not monetary rate setting.',
+    ],
+    staticRefs: ['RBI Act, 1934 (Section 45ZB)', 'Economic Survey — Monetary Management'],
+    sourceRefs: [
+      { label: 'Reserve Bank of India (MPC)', type: 'institution', url: 'https://www.rbi.org.in/' },
+    ],
+    sourceDate: 'Static + Current Link',
+  },
+  {
+    id: 'pyq-ntca-tiger-reserve',
+    articleTitle: 'Tiger reserve habitat expansion strengthens northern wildlife corridor conservation',
+    articleLink: 'https://ntca.gov.in/',
+    gsPaper: 'GS-III',
+    topicKey: 'environment-ecology-climate',
+    topicLabel: 'Environment & Ecology',
+    difficulty: 'Moderate',
+    questionType: 'pyq',
+    isPyqLinked: true,
+    pyqRef: 'PYQ-Linked · UPSC Prelims 2017–2024 trend (Protected Areas & WLPA)',
+    prompt:
+      'With reference to the National Tiger Conservation Authority (NTCA) and declaration of Tiger Reserves in India, consider the following statements:',
+    statements: [
+      'NTCA is a statutory body constituted under the Wild Life (Protection) Act, 1972 (as amended in 2006).',
+      'The boundaries of a Tiger Reserve can be altered unilaterally by a State Government without recommendation of the NTCA or approval of the National Board for Wild Life.',
+    ],
+    options: ['1 only', '2 only', 'Both 1 and 2', 'Neither 1 nor 2'],
+    correctIndex: 0,
+    explanation:
+      'NTCA became a statutory body via the 2006 amendment to the Wild Life (Protection) Act, 1972. Under Section 38W, State Governments cannot alter boundaries of a Tiger Reserve except on recommendation of NTCA and approval of the National Board for Wild Life (NBWL).',
+    optionExplanations: [
+      'Correct. Statement 1 is accurate (statutory status via 2006 WLPA amendment). Statement 2 is wrong because boundary alteration requires NTCA recommendation plus NBWL approval.',
+      'Incorrect. Statement 2 contradicts Section 38W of the Wild Life (Protection) Act, 1972, which prohibits unilateral alteration by states.',
+      'Incorrect. Statement 2 is factually incorrect; central statutory safeguards apply to Tiger Reserve boundaries.',
+      'Incorrect. Statement 1 is completely true—NTCA is a statutory authority chaired by the Union Environment Minister.',
+    ],
+    staticRefs: ['Wild Life (Protection) Act, 1972 — Chapter IVB', 'Shankar IAS Environment — Project Tiger & NTCA'],
+    sourceRefs: [
+      { label: 'NTCA Official Portal', type: 'institution', url: 'https://ntca.gov.in/' },
+      { label: 'MoEFCC Portal', type: 'official', url: 'https://moef.gov.in/' },
+    ],
+    sourceDate: 'Static + Current Link',
+  },
+  {
+    id: 'pyq-india-bangladesh-border',
+    articleTitle: 'BSF on high alert ahead of proposed cross-border movement at Benapole land port',
+    articleLink: 'https://www.mha.gov.in/',
+    gsPaper: 'GS-II',
+    topicKey: 'international-relations-neighborhood',
+    topicLabel: 'International Relations',
+    difficulty: 'Easy',
+    questionType: 'pyq',
+    isPyqLinked: true,
+    pyqRef: 'PYQ-Linked · UPSC Prelims 2016–2023 trend (Borders & Geography)',
+    prompt:
+      'The Petrapole–Benapole Integrated Check Post (ICP), one of South Asia’s busiest land ports, connects India with which neighbouring country?',
+    options: ['Nepal', 'Bhutan', 'Bangladesh', 'Myanmar'],
+    correctIndex: 2,
+    explanation:
+      'Petrapole (in West Bengal, India) and Benapole (in Jessore district, Bangladesh) form the largest land port trade corridor between India and Bangladesh.',
+    optionExplanations: [
+      'Incorrect. Major India–Nepal ICPs include Raxaul–Birgunj and Jogbani–Biratnagar, guarded by SSB.',
+      'Incorrect. India–Bhutan land trade passes primarily through Jaigaon–Phuentsholing, not Petrapole–Benapole.',
+      'Correct. Petrapole (West Bengal) – Benapole (Bangladesh) handles a large share of bilateral land-route trade and is guarded on the Indian side by BSF.',
+      'Incorrect. India–Myanmar land transit occurs through Moreh–Tamu (Manipur) and Zokhawthar–Rih.',
+    ],
+    staticRefs: ['NCERT Class XI — India: Physical Environment (Frontiers)', 'Internal Security — Border Guarding Forces'],
+    sourceRefs: [
+      { label: 'Ministry of Home Affairs', type: 'official', url: 'https://www.mha.gov.in/' },
+      { label: 'Ministry of External Affairs', type: 'official', url: 'https://www.mea.gov.in/' },
+    ],
+    sourceDate: 'Static + Current Link',
+  },
+  {
+    id: 'pyq-isro-lagrange-hard',
+    articleTitle: 'Space mission architectures and Lagrange point observatory dynamics',
+    articleLink: 'https://www.isro.gov.in/',
+    gsPaper: 'GS-III',
+    topicKey: 'science-tech-security',
+    topicLabel: 'Science, Tech & Security',
+    difficulty: 'Hard',
+    questionType: 'pyq',
+    isPyqLinked: true,
+    pyqRef: 'PYQ-Linked · UPSC Prelims 2018–2024 trend (ISRO Missions & Orbits)',
+    prompt:
+      'Consider the following statements regarding the Sun–Earth Lagrange Point 1 (L1) used by solar observatories such as Aditya-L1:',
+    statements: [
+      'At L1, the combined gravitational pull of the Sun and Earth enables a spacecraft to remain in a stable halo orbit maintaining a constant position relative to the two bodies.',
+      'L1 lies approximately 1.5 million km from Earth — roughly 1% of the total Earth–Sun distance.',
+      'From a halo orbit around L1, a spacecraft faces continuous solar eclipses caused by Earth’s shadow.',
+    ],
+    options: [
+      'Only one statement is correct',
+      'Only two statements are correct',
+      'All three statements are correct',
+      'None of the statements is correct',
+    ],
+    correctIndex: 1,
+    explanation:
+      'Statements 1 and 2 are true: L1 is about 1.5 million km sunward from Earth and allows continuous solar observation without occultation or eclipses. Statement 3 is wrong — uninterrupted view without eclipses is the key advantage of L1.',
+    optionExplanations: [
+      'Incorrect. Both Statements 1 and 2 are scientifically accurate, so more than one statement is correct.',
+      'Correct. Statements 1 and 2 are true; Statement 3 is false because a halo orbit around L1 provides an uninterrupted view of the Sun with NO eclipses.',
+      'Incorrect. Statement 3 is false—the whole point of placing Aditya-L1 at L1 is to avoid Earth occultation/eclipses.',
+      'Incorrect. Both the distance (~1.5 million km) and orbital balance concept at L1 are correct.',
+    ],
+    staticRefs: ['ISRO Aditya-L1 Mission Brochure', 'NCERT Physics — Gravitation & Orbital Mechanics'],
+    sourceRefs: [
+      { label: 'ISRO Official Portal', type: 'institution', url: 'https://www.isro.gov.in/' },
+    ],
+    sourceDate: 'Static + Current Link',
+  },
+  {
+    id: 'pyq-nep-ger-society',
+    articleTitle: 'Higher education inclusion and Gross Enrolment Ratio goals under NEP 2020',
+    articleLink: 'https://www.education.gov.in/',
+    gsPaper: 'GS-I',
+    topicKey: 'society-culture-education',
+    topicLabel: 'Society, History & Culture',
+    difficulty: 'Moderate',
+    questionType: 'pyq',
+    isPyqLinked: true,
+    pyqRef: 'PYQ-Linked · UPSC Prelims 2020–2023 trend (Social Sector Policies)',
+    prompt:
+      'Which of the following is/are key target(s) enshrined in the National Education Policy (NEP) 2020?',
+    statements: [
+      'Raising the Gross Enrolment Ratio (GER) in higher education to 50% by 2035.',
+      'Universalisation of education from pre-school to secondary level with 100% GER by 2030.',
+      'Replacing the 10+2 school curriculum structure with a 5+3+3+4 curricular framework.',
+    ],
+    options: [
+      '1 and 2 only',
+      '2 and 3 only',
+      '1 and 3 only',
+      '1, 2 and 3',
+    ],
+    correctIndex: 3,
+    explanation:
+      'All three statements are official pillars of NEP 2020: 100% GER from pre-school to secondary by 2030, 50% GER in higher education by 2035, and transitioning to the 5+3+3+4 curricular structure.',
+    optionExplanations: [
+      'Incorrect. It omits Statement 3, even though the 5+3+3+4 curricular design is one of NEP 2020’s core structural reforms.',
+      'Incorrect. It omits Statement 1; raising higher education GER to 50% by 2035 is a headline NEP 2020 goal.',
+      'Incorrect. It omits Statement 2; universalising pre-school to secondary schooling (100% GER) by 2030 is explicitly mandated in NEP 2020.',
+      'Correct. All three goals — 50% higher-ed GER (2035), 100% school GER (2030), and 5+3+3+4 structure — are core NEP 2020 targets.',
+    ],
+    staticRefs: ['National Education Policy 2020 Summary', 'NCERT — Indian Society & Human Capital'],
+    sourceRefs: [
+      { label: 'Ministry of Education', type: 'official', url: 'https://www.education.gov.in/' },
+    ],
+    sourceDate: 'Static + Current Link',
+  },
+  {
+    id: 'pyq-nolan-ethics',
+    articleTitle: 'Public service integrity, transparency, and conflict of interest norms',
+    articleLink: 'https://darpg.gov.in/',
+    gsPaper: 'GS-IV',
+    topicKey: 'ethics-integrity-governance',
+    topicLabel: 'Ethics, Integrity & Aptitude',
+    difficulty: 'Easy',
+    questionType: 'pyq',
+    isPyqLinked: true,
+    pyqRef: 'PYQ-Linked · UPSC Ethics & Governance trend (Second ARC 4th Report)',
+    prompt:
+      'Which committee formulated the "Seven Principles of Public Life" (Selflessness, Integrity, Objectivity, Accountability, Openness, Honesty, Leadership) widely cited by India’s Second ARC?',
+    options: [
+      'Sarkaria Commission',
+      'Nolan Committee',
+      'Punchhi Commission',
+      'Kothari Committee',
+    ],
+    correctIndex: 1,
+    explanation:
+      'The UK Committee on Standards in Public Life, chaired by Lord Nolan (1995), defined the Seven Principles of Public Life, which India’s 2nd Administrative Reforms Commission (4th Report: Ethics in Governance) adapted for civil service ethics.',
+    optionExplanations: [
+      'Incorrect. The Sarkaria Commission (1983–88) examined Centre-State relations, not public-life ethical principles.',
+      'Correct. The Nolan Committee (1995) articulated the seven foundational principles of public life cited globally and in GS-IV.',
+      'Incorrect. The Punchhi Commission (2007–10) also dealt with Centre-State relations and cooperative federalism.',
+      'Incorrect. The Kothari Committee (1976) reformed the Civil Services Examination recruitment pattern, not ethical codes.',
+    ],
+    staticRefs: ['Second ARC — 4th Report (Ethics in Governance)', 'GS-IV Foundational Values'],
+    sourceRefs: [
+      { label: 'DARPG Good Governance', type: 'official', url: 'https://darpg.gov.in/' },
+      { label: 'Central Vigilance Commission', type: 'institution', url: 'https://cvc.gov.in/' },
+    ],
+    sourceDate: 'Static + Current Link',
+  },
+  {
+    id: 'pyq-ramsar-montreux',
+    articleTitle: 'Wetland conservation, biodiversity corridors, and ecological monitoring',
+    articleLink: 'https://moef.gov.in/',
+    gsPaper: 'GS-III',
+    topicKey: 'environment-ecology-climate',
+    topicLabel: 'Environment & Ecology',
+    difficulty: 'Hard',
+    questionType: 'pyq',
+    isPyqLinked: true,
+    pyqRef: 'PYQ-Linked · UPSC Prelims 2014–2023 trend (Wetlands & Montreux Record)',
+    prompt:
+      'With reference to the Montreux Record under the Ramsar Convention on Wetlands, consider the following statements:',
+    statements: [
+      'It is a register of wetland sites of international importance where changes in ecological character have occurred, are occurring, or are likely to occur.',
+      'Placement on the Montreux Record permanently revokes a site’s Ramsar designation and bars international technical assistance.',
+      'Keoladeo National Park (Rajasthan) and Loktak Lake (Manipur) are Indian wetlands on the Montreux Record.',
+    ],
+    options: [
+      '1 and 2 only',
+      '1 and 3 only',
+      '2 and 3 only',
+      '1, 2 and 3',
+    ],
+    correctIndex: 1,
+    explanation:
+      'Statements 1 and 3 are true. Statement 2 is incorrect because inclusion in the Montreux Record is a diagnostic tool meant to prioritize conservation attention and technical assistance—not revoke Ramsar status.',
+    optionExplanations: [
+      'Incorrect. Statement 2 is false; the Montreux Record encourages international technical support and does not strip Ramsar status.',
+      'Correct. Statements 1 and 3 accurately define the Montreux Record and list India’s two current sites (Chilika Lake was removed in 2002 after successful restoration).',
+      'Incorrect. Statement 2 is wrong and Statement 1 (the very definition of the Record) is omitted.',
+      'Incorrect. Statement 2 contradicts the purpose of the Montreux Record, which unlocks Ramsar Advisory Missions.',
+    ],
+    staticRefs: ['Shankar IAS — International Environmental Conventions', 'Ramsar Convention (1971)'],
+    sourceRefs: [
+      { label: 'MoEFCC Wetlands Portal', type: 'official', url: 'https://moef.gov.in/' },
+    ],
+    sourceDate: 'Static + Current Link',
+  },
+];
+

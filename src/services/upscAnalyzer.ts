@@ -1,4 +1,20 @@
-import type { GsPaper, HtFeedSlug } from '../types';
+import type {
+  GsPaper,
+  HtArticle,
+  HtFeedSlug,
+  RelevanceLevel,
+  RelevanceProfile,
+  SourceReference,
+  StaticConnection,
+  SyllabusMapping,
+} from '../types';
+import {
+  DEFAULT_SYLLABUS_BY_PAPER,
+  getSyllabusMappingFromBlueprint,
+  getTopicBlueprint,
+  TOPIC_BLUEPRINTS,
+  type TopicBlueprint,
+} from '../data/syllabusKnowledge';
 
 export interface AnalyzedArticleFields {
   gsPaper: GsPaper;
@@ -8,64 +24,11 @@ export interface AnalyzedArticleFields {
   bulletins: string[];
   prelimsFact: string;
   mainsAngle: string;
+  syllabusMapping: SyllabusMapping;
+  staticConnections: StaticConnection[];
+  relevance: RelevanceProfile;
+  sourceRefs: SourceReference[];
 }
-
-const UPSC_TOPIC_RULES: {
-  paper: GsPaper;
-  weight: number;
-  keywords: RegExp;
-  label: string;
-  mainsHint: string;
-}[] = [
-  {
-    paper: 'GS-II',
-    weight: 28,
-    keywords:
-      /\b(supreme court|high court|parliament|lok sabha|rajya sabha|constitution|bill|act|amendment|governor|election commission|cabinet|ministry|policy|scheme|yojana|niti aayog|cbi|vigilance|panchayat|lokpal|judiciary|tribunal|rights)\b/i,
-    label: 'Polity & Governance',
-    mainsHint: 'Evaluate constitutional provisions, institutional accountability, and cooperative federalism.',
-  },
-  {
-    paper: 'GS-II',
-    weight: 26,
-    keywords:
-      /\b(un|united nations|treaty|bilateral|summit|g20|brics|quad|asean|border|bsf|diplomacy|foreign|ambassador|bangladesh|china|usa|russia|pakistan|nepal|sri lanka|indo-pacific|wto|imf|world bank|trade pact)\b/i,
-    label: 'International Relations',
-    mainsHint: 'Analyze India’s strategic, diplomatic, and neighborhood security interests.',
-  },
-  {
-    paper: 'GS-III',
-    weight: 26,
-    keywords:
-      /\b(rbi|repo rate|inflation|gdp|fiscal|budget|sebi|upi|exports|imports|rupee|banking|msme|tax|gst|startup|manufacturing|pli|employment|disinvestment|fdi|bond|tariff|telecom|portability)\b/i,
-    label: 'Indian Economy',
-    mainsHint: 'Link macroeconomic stability, regulatory reform, and inclusive growth outcomes.',
-  },
-  {
-    paper: 'GS-III',
-    weight: 28,
-    keywords:
-      /\b(isro|space|satellite|ai|artificial intelligence|quantum|semiconductor|biotech|vaccine|nuclear|cyber|5g|6g|drdo|missile|defence|interoperability|genome|digital public infrastructure)\b/i,
-    label: 'Science, Tech & Security',
-    mainsHint: 'Assess indigenous innovation, digital governance, and national security preparedness.',
-  },
-  {
-    paper: 'GS-III',
-    weight: 28,
-    keywords:
-      /\b(climate|tiger reserve|biodiversity|wildlife|forest|emission|carbon|solar|renewable|pollution|aqi|monsoon|glacier|wetland|ramsar|conservation|cyclone|disaster|ndrf|flood)\b/i,
-    label: 'Environment & Ecology',
-    mainsHint: 'Connect ecological conservation targets with climate resilience and sustainable development.',
-  },
-  {
-    paper: 'GS-I',
-    weight: 22,
-    keywords:
-      /\b(heritage|unesco|archaeology|culture|history|tribe|tribal|census|urbanisation|women|literacy|social|education|nep|university|demographic|migration)\b/i,
-    label: 'Society, History & Geography',
-    mainsHint: 'Examine socio-cultural impacts, demographic equity, and heritage preservation.',
-  },
-];
 
 const LOW_RELEVANCE_NOISE =
   /\b(stabbing|stabbed|murder|murdered|boyfriend|girlfriend|viral video|traffic jam|revellers|bollywood|actor|actress|cricket|ipl|celebrity|wedding|divorce|horoscope|astrology|box office|trailer)\b/i;
@@ -78,6 +41,12 @@ const FEED_DEFAULT_PAPER: Record<HtFeedSlug, GsPaper> = {
   analysis: 'GS-II',
   education: 'GS-I',
 };
+
+function toRelevanceLevel(score: number): RelevanceLevel {
+  if (score >= 70) return 'High';
+  if (score >= 48) return 'Medium';
+  return 'Low';
+}
 
 function splitIntoCleanSentences(text: string): string[] {
   return text
@@ -124,71 +93,171 @@ function extractKeyEntities(text: string): string[] {
   return out;
 }
 
+export function buildSourceReferences(
+  articleLink: string,
+  blueprint: TopicBlueprint
+): SourceReference[] {
+  const refs: SourceReference[] = [
+    {
+      label: 'Hindustan Times (Original Report)',
+      type: 'news',
+      url: articleLink,
+    },
+    ...blueprint.primarySources,
+  ];
+  const seen = new Set<string>();
+  return refs.filter((r) => {
+    const key = r.url.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function analyzeArticleForUpsc(
   title: string,
   description: string,
-  feedSlug: HtFeedSlug
+  feedSlug: HtFeedSlug,
+  link = 'https://www.hindustantimes.com/'
 ): AnalyzedArticleFields {
   const fullText = `${title}. ${description}`.trim();
 
-  let bestPaper: GsPaper = FEED_DEFAULT_PAPER[feedSlug];
-  let bestLabel = 'Current Affairs';
-  let bestMainsHint =
-    'Note key constitutional, policy, and institutional stakeholders for GS Mains answer writing.';
-  let score = feedSlug === 'analysis' ? 58 : 44;
+  let bestBlueprint: TopicBlueprint =
+    DEFAULT_SYLLABUS_BY_PAPER[FEED_DEFAULT_PAPER[feedSlug]];
+  let bestBoost = 0;
+  let score = feedSlug === 'analysis' ? 60 : 44;
 
   const matchedThemes: string[] = [];
 
-  for (const rule of UPSC_TOPIC_RULES) {
-    const matches = fullText.match(new RegExp(rule.keywords.source, 'gi'));
+  for (const bp of TOPIC_BLUEPRINTS) {
+    const matches = fullText.match(new RegExp(bp.pattern.source, 'gi'));
     if (matches && matches.length > 0) {
-      const boost = Math.min(rule.weight + matches.length * 4, 42);
+      const boost = Math.min(bp.weight + matches.length * 4, 44);
       score += boost;
-      if (matchedThemes.length === 0 || boost >= 26) {
-        bestPaper = rule.paper;
-        bestLabel = rule.label;
-        bestMainsHint = rule.mainsHint;
+      if (boost > bestBoost) {
+        bestBoost = boost;
+        bestBlueprint = bp;
       }
-      matchedThemes.push(rule.label);
+      matchedThemes.push(bp.section);
     }
   }
 
   if (LOW_RELEVANCE_NOISE.test(fullText)) {
-    score -= 38;
+    score -= 40;
   }
 
-  const upscScore = Math.max(5, Math.min(98, score));
+  const upscScore = Math.max(8, Math.min(98, score));
   const isUpscRelevant = upscScore >= 48;
+
+  const hasFactKeywords =
+    /\b(\d+|act|article|port|reserve|rbi|isro|summit|scheme|index|report|court|treaty|border|mission|bill)\b/i.test(
+      fullText
+    );
+  const hasMainsKeywords =
+    /\b(policy|reform|framework|review|constitutional|analysis|editorial|challenge|governance|strategy|security|climate|growth|ethics|rights|federalism|interoperability|corridor)\b/i.test(
+      fullText
+    );
+
+  const prelimsScore = Math.max(
+    10,
+    Math.min(98, upscScore + (hasFactKeywords ? 6 : -6))
+  );
+  const mainsScore = Math.max(
+    10,
+    Math.min(
+      98,
+      upscScore + (feedSlug === 'analysis' ? 12 : 0) + (hasMainsKeywords ? 5 : -8)
+    )
+  );
 
   const sentences = splitIntoCleanSentences(description);
   const entities = extractKeyEntities(fullText);
   const keywordTags = Array.from(new Set([...matchedThemes, ...entities])).slice(0, 5);
 
-  const bulletins: string[] = [];
-  bulletins.push(`Headline Brief: ${title.trim()}`);
-  if (sentences.length > 0) {
-    bulletins.push(`Key Context: ${sentences[0]}`);
-  }
+  const bulletins: string[] = [
+    `Headline Brief: ${title.trim()}`,
+    sentences.length > 0
+      ? `Key Context: ${sentences[0]}`
+      : `Core Development: ${bestBlueprint.subtopic}.`,
+  ];
   if (sentences.length > 1) {
     bulletins.push(`Additional Detail: ${sentences[1]}`);
   }
   bulletins.push(
-    `UPSC Syllabus Map: ${bestPaper} — ${bestLabel}${entities.length ? ` (${entities.slice(0, 3).join(', ')})` : ''}.`
+    `Syllabus Map: ${bestBlueprint.paper} (${bestBlueprint.syllabusCode}) — ${bestBlueprint.subtopic}.`
   );
-  bulletins.push(`Mains Takeaway: ${bestMainsHint}`);
+  bulletins.push(
+    `Static Link: ${bestBlueprint.staticConnections[0].sourceBook} (${bestBlueprint.staticConnections[0].chapterOrProvision}).`
+  );
+  bulletins.push(`Mains Takeaway: ${bestBlueprint.mainsHint}`);
 
   const prelimsFact =
     sentences[0] ||
-    `${title.trim()} (${bestPaper} — ${bestLabel}).`;
+    `${title.trim()} (${bestBlueprint.paper} — ${bestBlueprint.section}).`;
+
+  const syllabusMapping = getSyllabusMappingFromBlueprint(bestBlueprint);
 
   return {
-    gsPaper: bestPaper,
+    gsPaper: bestBlueprint.paper,
     upscScore,
     isUpscRelevant,
-    keywords: keywordTags.length > 0 ? keywordTags : [bestLabel],
+    keywords: keywordTags.length > 0 ? keywordTags : [bestBlueprint.section],
     bulletins,
     prelimsFact,
-    mainsAngle: bestMainsHint,
+    mainsAngle: bestBlueprint.mainsHint,
+    syllabusMapping,
+    staticConnections: bestBlueprint.staticConnections,
+    relevance: {
+      prelimsLevel: toRelevanceLevel(prelimsScore),
+      prelimsScore,
+      prelimsFocus: bestBlueprint.prelimsFocus,
+      mainsLevel: toRelevanceLevel(mainsScore),
+      mainsScore,
+      mainsDimensions: bestBlueprint.mainsDimensions,
+    },
+    sourceRefs: buildSourceReferences(link, bestBlueprint),
   };
 }
 
+/**
+ * Ensures older cached articles loaded from AsyncStorage always contain
+ * Pillar 1 syllabusMapping, staticConnections, relevance, and sourceRefs.
+ */
+export function hydrateArticle(raw: Partial<HtArticle> & Pick<HtArticle, 'id' | 'title' | 'link'>): HtArticle {
+  const feedSlug: HtFeedSlug = raw.feedSlug ?? 'india-news';
+  const description = raw.description ?? raw.title;
+  const analyzed = analyzeArticleForUpsc(raw.title, description, feedSlug, raw.link);
+
+  const gsPaper = raw.gsPaper ?? analyzed.gsPaper;
+  const bp = getTopicBlueprint(raw.syllabusMapping?.topicKey ?? analyzed.syllabusMapping.topicKey, gsPaper);
+
+  return {
+    id: raw.id,
+    title: raw.title,
+    description,
+    link: raw.link,
+    pubDate: raw.pubDate ?? new Date().toUTCString(),
+    publishedTs: raw.publishedTs ?? Date.now(),
+    feedSlug,
+    feedLabel: raw.feedLabel ?? 'India & Polity',
+    imageUrl: raw.imageUrl,
+    gsPaper,
+    upscScore: raw.upscScore ?? analyzed.upscScore,
+    isUpscRelevant: raw.isUpscRelevant ?? analyzed.isUpscRelevant,
+    keywords: raw.keywords && raw.keywords.length > 0 ? raw.keywords : analyzed.keywords,
+    bulletins: raw.bulletins && raw.bulletins.length > 0 ? raw.bulletins : analyzed.bulletins,
+    prelimsFact: raw.prelimsFact ?? analyzed.prelimsFact,
+    mainsAngle: raw.mainsAngle ?? analyzed.mainsAngle,
+    syllabusMapping: raw.syllabusMapping ?? analyzed.syllabusMapping,
+    staticConnections:
+      raw.staticConnections && raw.staticConnections.length > 0
+        ? raw.staticConnections
+        : bp.staticConnections,
+    relevance: raw.relevance ?? analyzed.relevance,
+    sourceRefs:
+      raw.sourceRefs && raw.sourceRefs.length > 0
+        ? raw.sourceRefs
+        : buildSourceReferences(raw.link, bp),
+    aiEnhanced: raw.aiEnhanced,
+  };
+}

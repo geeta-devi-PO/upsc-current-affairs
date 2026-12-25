@@ -79,7 +79,7 @@ export function parseHtRssXml(xml: string, feed: FeedConfig): HtArticle[] {
     const pubDate = extractTag(itemXml, 'pubDate');
     if (!title || !link) continue;
 
-    const analysis = analyzeArticleForUpsc(title, description, feed.slug);
+    const analysis = analyzeArticleForUpsc(title, description, feed.slug, link);
     const ts = pubDate ? Date.parse(pubDate) : Date.now();
 
     parsed.push({
@@ -102,7 +102,6 @@ export function parseHtRssXml(xml: string, feed: FeedConfig): HtArticle[] {
 export function getDefaultProxyBaseUrl(): string {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     const { hostname, origin } = window.location;
-    // In local Expo web dev (localhost:8081), point to local Node proxy on :3001 unless hosted on Vercel
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
       return 'http://localhost:3001';
     }
@@ -117,7 +116,6 @@ export async function fetchHtFeed(
 ): Promise<HtArticle[]> {
   const base = (proxyBaseUrl ?? getDefaultProxyBaseUrl()).trim().replace(/\/$/, '');
 
-  // On web (or when a proxy server URL is configured), fetch through /api/news to avoid CORS
   const targetUrl =
     Platform.OS === 'web' || base
       ? `${base}/api/news?feed=${encodeURIComponent(feed.slug)}`
@@ -176,6 +174,7 @@ export async function enhanceArticleWithAi(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      mode: 'article-digest',
       title: article.title,
       description: article.description,
       feedLabel: article.feedLabel,
@@ -189,6 +188,9 @@ export async function enhanceArticleWithAi(
     prelimsFact?: string;
     mainsAngle?: string;
     gsPaper?: HtArticle['gsPaper'];
+    syllabusSubtopic?: string;
+    prelimsFocus?: string;
+    mainsDimensions?: string[];
   };
   if (!json.enhanced || !Array.isArray(json.bulletins)) return null;
   return {
@@ -196,7 +198,44 @@ export async function enhanceArticleWithAi(
     prelimsFact: json.prelimsFact ?? article.prelimsFact,
     mainsAngle: json.mainsAngle ?? article.mainsAngle,
     gsPaper: json.gsPaper ?? article.gsPaper,
+    syllabusMapping: json.syllabusSubtopic
+      ? { ...article.syllabusMapping, subtopic: json.syllabusSubtopic }
+      : article.syllabusMapping,
+    relevance: {
+      ...article.relevance,
+      prelimsFocus: json.prelimsFocus ?? article.relevance.prelimsFocus,
+      mainsDimensions:
+        Array.isArray(json.mainsDimensions) && json.mainsDimensions.length > 0
+          ? json.mainsDimensions
+          : article.relevance.mainsDimensions,
+    },
     aiEnhanced: true,
   };
 }
 
+export async function evaluateMainsAnswerWithAi(params: {
+  question: string;
+  answerText: string;
+  gsPaper: string;
+  wordLimit: number;
+  proxyBaseUrl?: string;
+}): Promise<string | null> {
+  const base = (params.proxyBaseUrl ?? getDefaultProxyBaseUrl())
+    .trim()
+    .replace(/\/$/, '');
+  const res = await fetch(`${base}/api/digest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mode: 'mains-eval',
+      question: params.question,
+      answerText: params.answerText,
+      gsPaper: params.gsPaper,
+      wordLimit: params.wordLimit,
+    }),
+  });
+  if (!res.ok) return null;
+  const json = (await res.json()) as { enhanced?: boolean; feedback?: string };
+  if (!json.enhanced || !json.feedback) return null;
+  return json.feedback;
+}
