@@ -1,0 +1,144 @@
+import http from 'node:http';
+import { URL } from 'node:url';
+
+const PORT = Number(process.env.PORT || 3001);
+
+const HT_FEED_URLS = {
+  'india-news': 'https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml',
+  'world-news': 'https://www.hindustantimes.com/feeds/rss/world-news/rssfeed.xml',
+  business: 'https://www.hindustantimes.com/feeds/rss/business/rssfeed.xml',
+  science: 'https://www.hindustantimes.com/feeds/rss/science/rssfeed.xml',
+  analysis: 'https://www.hindustantimes.com/feeds/rss/analysis/rssfeed.xml',
+  education: 'https://www.hindustantimes.com/feeds/rss/education/rssfeed.xml',
+};
+
+function setCors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 100_000) reject(new Error('Payload too large'));
+    });
+    req.on('end', () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+async function callGeminiUpscDigest({ title, description, feedLabel, gsPaper }) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return { enhanced: false, reason: 'GEMINI_API_KEY not configured' };
+  }
+
+  const prompt = `You are a UPSC Civil Services mentor. Summarize this Hindustan Times news item for UPSC CSE Prelims + Mains.
+Title: ${title}
+Section: ${feedLabel}
+Default GS Paper: ${gsPaper}
+Summary: ${description}
+
+Return strict JSON with keys:
+- "gsPaper": one of "GS-I", "GS-II", "GS-III", "GS-IV", "Prelims"
+- "bulletins": array of 4 concise bullet points (Context, Constitutional/Institutional/Economic Angle, Key Facts, Way Forward)
+- "prelimsFact": 1 crisp Prelims-ready factual takeaway sentence
+- "mainsAngle": 1 crisp Mains answer-writing perspective sentence`;
+
+  const resp = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
+      }),
+    }
+  );
+  if (!resp.ok) {
+    throw new Error(`Gemini HTTP ${resp.status}`);
+  }
+  const data = await resp.json();
+  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) return { enhanced: false };
+  const parsed = JSON.parse(text);
+  return { enhanced: true, ...parsed };
+}
+
+const server = http.createServer(async (req, res) => {
+  setCors(res);
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const url = new URL(req.url || '/', `http://localhost:${PORT}`);
+
+  if (req.method === 'GET' && url.pathname === '/api/news') {
+    const slug = url.searchParams.get('feed') || 'india-news';
+    const target = HT_FEED_URLS[slug];
+    if (!target) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: `Unsupported feed slug: ${slug}` }));
+      return;
+    }
+
+    try {
+      const upstream = await fetch(target, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; UpscCurrentAffairsBot/1.0)',
+          Accept: 'application/rss+xml, application/xml, text/xml',
+        },
+      });
+      const xml = await upstream.text();
+      res.writeHead(upstream.status, {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=300',
+      });
+      res.end(xml);
+    } catch (err) {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Upstream fetch failed' }));
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/digest') {
+    try {
+      const body = await readJsonBody(req);
+      const result = await callGeminiUpscDigest(body);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ enhanced: false, error: err instanceof Error ? err.message : 'Digest failed' }));
+    }
+    return;
+  }
+
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(
+    JSON.stringify({
+      ok: true,
+      service: 'UPSC Hindustan Times Collector & Digest Proxy',
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      feeds: Object.keys(HT_FEED_URLS),
+    })
+  );
+});
+
+server.listen(PORT, () => {
+  console.log(`UPSC News Proxy listening on http://localhost:${PORT}`);
+});
+
