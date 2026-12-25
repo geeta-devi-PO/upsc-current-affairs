@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
+  AspirantProfile,
   BookmarkedQuestion,
+  DailyQuizResult,
   HtArticle,
   MainsAttempt,
   QuestionAttemptRecord,
@@ -21,7 +23,17 @@ const KEYS = {
   mainsAttempts: 'upsc_mains_attempts_v1',
   mainsDrafts: 'upsc_mains_drafts_v1',
   settings: 'upsc_study_settings_v1',
+  aspirantProfile: 'upsc_aspirant_profile_v1',
+  dailyQuizResults: 'upsc_daily_quiz_results_v1',
 };
+
+export function createDefaultProfile(): AspirantProfile {
+  return {
+    playerId: `asp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    name: 'UPSC Aspirant',
+    state: 'India',
+  };
+}
 
 export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   dailyMcqGoal: 15,
@@ -143,4 +155,33 @@ export async function saveProxyUrl(url: string): Promise<void> {
   } catch {
     // Ignore storage errors
   }
+}
+
+export async function loadAspirantProfile(): Promise<AspirantProfile> {
+  const existing = await readJson<AspirantProfile | null>(KEYS.aspirantProfile, null);
+  if (existing && existing.playerId) return existing;
+  const created = createDefaultProfile();
+  await writeJson(KEYS.aspirantProfile, created);
+  return created;
+}
+
+export async function saveAspirantProfile(profile: AspirantProfile): Promise<void> {
+  await writeJson(KEYS.aspirantProfile, profile);
+}
+
+export async function loadDailyQuizResults(): Promise<Record<string, DailyQuizResult>> {
+  return readJson<Record<string, DailyQuizResult>>(KEYS.dailyQuizResults, {});
+}
+
+export async function saveDailyQuizResult(
+  result: DailyQuizResult
+): Promise<Record<string, DailyQuizResult>> {
+  const all = await loadDailyQuizResults();
+  const next = { ...all, [result.dateKey]: result };
+  // Keep latest 30 days
+  const keys = Object.keys(next).sort().reverse().slice(0, 30);
+  const trimmed: Record<string, DailyQuizResult> = {};
+  for (const k of keys) trimmed[k] = next[k];
+  await writeJson(KEYS.dailyQuizResults, trimmed);
+  return trimmed;
 }

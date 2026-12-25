@@ -212,3 +212,35 @@ export interface MainsLaunchRequest {
 }
 
 export type RevisionTestPreset = 'smart' | 'mistakes' | 'weak' | 'bookmarked';
+
+export interface AspirantProfile {
+  playerId: string;
+  name: string;
+  state: string;
+}
+
+export interface DailyQuizResult {
+  dateKey: string; // today's quiz date YYYY-MM-DD
+  sourceDateLabel: string; // previous day's label e.g. "25 Dec 2026"
+  score: number;
+  total: number;
+  accuracy: number;
+  durationSec: number;
+  completedAt: string;
+  answers: Record<string, number>;
+  questions: QuizQuestion[];
+}
+
+export interface LeaderboardEntry {
+  playerId: string;
+  name: string;
+  state: string;
+  score: number;
+  total: number;
+  accuracy: number;
+  durationSec: number;
+  streak: number;
+  rank: number;
+  isCurrentUser?: boolean;
+  isBenchmark?: boolean;
+}

@@ -2,6 +2,14 @@ import http from 'node:http';
 import { URL } from 'node:url';
 
 const PORT = Number(process.env.PORT || 3001);
+const LEADERBOARD_STORE = new Map();
+
+function getLeaderboardDay(dateKey) {
+  if (!LEADERBOARD_STORE.has(dateKey)) {
+    LEADERBOARD_STORE.set(dateKey, new Map());
+  }
+  return LEADERBOARD_STORE.get(dateKey);
+}
 
 const HT_FEED_URLS = {
   'india-news': 'https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml',
@@ -141,6 +149,55 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ enhanced: false, error: err instanceof Error ? err.message : 'Digest failed' }));
     }
     return;
+  }
+
+  if (url.pathname === '/api/leaderboard') {
+    if (req.method === 'GET') {
+      const dateKey = url.searchParams.get('date') || new Date().toISOString().slice(0, 10);
+      const dayMap = getLeaderboardDay(dateKey);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ date: dateKey, entries: Array.from(dayMap.values()) }));
+      return;
+    }
+    if (req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const dateKey = String(body.date || new Date().toISOString().slice(0, 10));
+        const playerId = String(body.playerId || '').trim();
+        if (!playerId) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'playerId is required' }));
+          return;
+        }
+        const total = Math.max(1, Number(body.total || 5));
+        const score = Math.max(0, Math.min(total, Number(body.score || 0)));
+        const entry = {
+          playerId,
+          name: String(body.name || 'UPSC Aspirant').slice(0, 40),
+          state: String(body.state || 'India').slice(0, 32),
+          score,
+          total,
+          accuracy: Math.round((score / total) * 100),
+          durationSec: Math.max(1, Number(body.durationSec || 60)),
+          streak: Math.max(1, Number(body.streak || 1)),
+          submittedAt: new Date().toISOString(),
+        };
+        const dayMap = getLeaderboardDay(dateKey);
+        dayMap.set(playerId, entry);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            date: dateKey,
+            saved: entry,
+            entries: Array.from(dayMap.values()),
+          })
+        );
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Leaderboard failed' }));
+      }
+      return;
+    }
   }
 
   res.writeHead(200, { 'Content-Type': 'application/json' });

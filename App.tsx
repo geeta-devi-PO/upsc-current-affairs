@@ -10,7 +10,9 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import type {
   AppPillar,
+  AspirantProfile,
   BookmarkedQuestion,
+  DailyQuizResult,
   GsPaper,
   HtArticle,
   MainsAttempt,
@@ -27,12 +29,16 @@ import { enhanceArticleWithAi, fetchAllHtFeeds } from './src/services/htNews';
 import { getSeedArticles } from './src/data/fallbackArticles';
 import { generateRevisionTest, generateTopicQuiz } from './src/services/quizGenerator';
 import { computePerformanceAnalytics, nextSpacedInterval } from './src/services/analytics';
+import { computeDailyLeaderboard, getDailyQuizDateMeta } from './src/services/dailyQuiz';
 import { DEFAULT_SYLLABUS_BY_PAPER } from './src/data/syllabusKnowledge';
 import {
+  createDefaultProfile,
   DEFAULT_STUDY_SETTINGS,
+  loadAspirantProfile,
   loadBookmarkedQuestions,
   loadBookmarks,
   loadCachedArticles,
+  loadDailyQuizResults,
   loadMainsAttempts,
   loadMainsDrafts,
   loadProxyUrl,
@@ -40,9 +46,11 @@ import {
   loadQuizAttempts,
   loadReminders,
   loadStudySettings,
+  saveAspirantProfile,
   saveBookmarkedQuestions,
   saveBookmarks,
   saveCachedArticles,
+  saveDailyQuizResult,
   saveMainsAttempts,
   saveMainsDrafts,
   saveProxyUrl,
@@ -56,6 +64,7 @@ import PracticeScreen from './src/screens/PracticeScreen';
 import ImproveScreen from './src/screens/ImproveScreen';
 import ArticleModal from './src/components/ArticleModal';
 import SettingsModal from './src/components/SettingsModal';
+import DailyQuizLanding from './src/components/DailyQuizLanding';
 import { COLORS, createButtonShadow, PILLAR_THEMES } from './src/theme';
 
 const PILLARS: { id: AppPillar; title: string; subtitle: string; step: string }[] = [
@@ -76,6 +85,9 @@ export default function App() {
   const [reminders, setReminders] = useState<RevisionReminder[]>([]);
   const [settings, setSettings] = useState<StudySettings>(DEFAULT_STUDY_SETTINGS);
   const [proxyUrl, setProxyUrl] = useState('');
+  const [profile, setProfile] = useState<AspirantProfile>(() => createDefaultProfile());
+  const [dailyResults, setDailyResults] = useState<Record<string, DailyQuizResult>>({});
+  const [showDailyLanding, setShowDailyLanding] = useState(true);
 
   const [loading, setLoading] = useState(false);
   const [isDemoData, setIsDemoData] = useState(true);
@@ -105,6 +117,23 @@ export default function App() {
         reminders,
       }),
     [questionRecords, quizAttempts, mainsAttempts, reminders]
+  );
+
+  const todayKey = useMemo(() => getDailyQuizDateMeta().todayKey, []);
+  const todayDailyResult = dailyResults[todayKey] ?? null;
+
+  const globalRankSummary = useMemo(
+    () =>
+      computeDailyLeaderboard({
+        dateKey: todayKey,
+        totalQuestions: todayDailyResult?.total ?? 5,
+        profile,
+        userResult: todayDailyResult,
+        userStreak: analytics.streakDays,
+        serverEntries: [],
+        isLiveBackend: false,
+      }),
+    [todayKey, todayDailyResult, profile, analytics.streakDays]
   );
 
   const syncLiveFeeds = useCallback(
@@ -156,6 +185,8 @@ export default function App() {
         savedReminders,
         savedSettings,
         savedProxy,
+        savedProfile,
+        savedDailyResults,
       ] = await Promise.all([
         loadCachedArticles(),
         loadBookmarks(),
@@ -167,6 +198,8 @@ export default function App() {
         loadReminders(),
         loadStudySettings(),
         loadProxyUrl(),
+        loadAspirantProfile(),
+        loadDailyQuizResults(),
       ]);
       if (cached.length > 0) {
         setArticles(cached);
@@ -181,6 +214,8 @@ export default function App() {
       setReminders(savedReminders);
       setSettings(savedSettings);
       setProxyUrl(savedProxy);
+      setProfile(savedProfile);
+      setDailyResults(savedDailyResults);
       void syncLiveFeeds(savedProxy || undefined);
     })();
     // Initial mount hydration
@@ -366,6 +401,49 @@ export default function App() {
     await saveStudySettings(next);
   }
 
+  async function handleUpdateProfile(next: AspirantProfile) {
+    setProfile(next);
+    await saveAspirantProfile(next);
+  }
+
+  async function handleCompleteDailyQuiz(result: DailyQuizResult) {
+    const nextMap = await saveDailyQuizResult(result);
+    setDailyResults(nextMap);
+
+    const records: QuestionAttemptRecord[] = [];
+    for (const q of result.questions) {
+      const picked = result.answers[q.id];
+      if (picked === undefined) continue;
+      records.push({
+        id: `rec-daily-${Date.now()}-${q.id}`,
+        questionId: q.id,
+        question: q,
+        topicKey: q.topicKey,
+        topicLabel: q.topicLabel,
+        gsPaper: q.gsPaper,
+        difficulty: q.difficulty,
+        selectedIndex: picked,
+        correctIndex: q.correctIndex,
+        isCorrect: picked === q.correctIndex,
+        attemptedAt: result.completedAt,
+      });
+    }
+
+    await handleRecordQuizComplete(
+      {
+        id: `daily-attempt-${Date.now()}`,
+        completedAt: result.completedAt,
+        total: result.total,
+        correct: result.score,
+        gsFilter: 'All',
+        mode: 'daily',
+        difficulty: 'Mixed',
+        durationSec: result.durationSec,
+      },
+      records
+    );
+  }
+
   async function handleRecordQuizComplete(
     attempt: QuizAttempt,
     records: QuestionAttemptRecord[]
@@ -483,6 +561,23 @@ export default function App() {
     setPillar('practice');
   }
 
+  if (showDailyLanding) {
+    return (
+      <DailyQuizLanding
+        articles={articles}
+        profile={profile}
+        existingResult={todayDailyResult}
+        streakDays={analytics.streakDays}
+        proxyUrl={proxyUrl}
+        bookmarkedQuestionIds={bookmarkedQuestionIds}
+        onUpdateProfile={handleUpdateProfile}
+        onToggleBookmarkQuestion={toggleBookmarkQuestion}
+        onCompleteDailyQuiz={handleCompleteDailyQuiz}
+        onEnterStudio={() => setShowDailyLanding(false)}
+      />
+    );
+  }
+
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar style="light" />
@@ -496,6 +591,19 @@ export default function App() {
           </View>
 
           <View style={styles.headerRight}>
+            <Pressable
+              onPress={() => setShowDailyLanding(true)}
+              style={({ pressed }) => [
+                styles.rankPill,
+                { transform: [{ scale: pressed ? 0.95 : 1 }] },
+              ]}
+            >
+              <Text style={styles.rankPillText}>
+                {globalRankSummary.userEntry
+                  ? `🏆 Rank #${globalRankSummary.userEntry.rank}`
+                  : '🏆 Daily Quiz'}
+              </Text>
+            </Pressable>
             <View style={styles.statPill}>
               <Text style={styles.statPillText}>
                 {analytics.streakDays}d Streak
@@ -698,6 +806,15 @@ const styles = StyleSheet.create({
   brandTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
   brandSub: { color: '#94A3B8', fontSize: 11.5, marginTop: 1, fontWeight: '500' },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  rankPill: {
+    backgroundColor: 'rgba(245, 158, 11, 0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(252, 211, 77, 0.55)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  rankPillText: { color: '#FEF3C7', fontSize: 11, fontWeight: '800' },
   statPill: {
     backgroundColor: 'rgba(99, 102, 241, 0.2)',
     borderWidth: 1,
