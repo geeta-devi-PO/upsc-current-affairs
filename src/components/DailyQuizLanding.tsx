@@ -11,37 +11,47 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import type { User } from '@supabase/supabase-js';
 import type {
-  AspirantProfile,
   DailyQuizResult,
   HtArticle,
   LeaderboardEntry,
   QuizQuestion,
 } from '../types';
+import { buildPreviousDayDailyQuiz } from '../services/dailyQuiz';
 import {
-  buildPreviousDayDailyQuiz,
-  computeRealLeaderboard,
-  fetchRemoteLeaderboard,
-  submitRemoteLeaderboardScore,
-  type GlobalLeaderboardSnapshot,
-  type LeaderboardScope,
-  type LeaderboardStorageKind,
-} from '../services/dailyQuiz';
+  fetchSupabaseLeaderboard,
+  signOutUpscAccount,
+  submitScoreToSupabase,
+  subscribeToLeaderboardChanges,
+  upsertUpscProfile,
+  type UpscCloudProfile,
+} from '../services/upscAuth';
 import { COLORS, createButtonShadow, PILLAR_THEMES } from '../theme';
 import { DifficultyBadge, GsBadge, PyqBadge } from './PillBadges';
 import { EngageButton, FilterChip } from './InteractiveButton';
+import GmailRankAuthCard from './GmailRankAuthCard';
+
+export interface LiveSupabaseRankInfo {
+  rank: number | null;
+  total: number;
+  accuracy: number;
+  username: string | null;
+}
 
 interface DailyQuizLandingProps {
   articles: HtArticle[];
-  profile: AspirantProfile;
+  authUser: User | null;
+  cloudProfile: UpscCloudProfile | null;
   existingResult: DailyQuizResult | null;
   streakDays: number;
-  proxyUrl: string;
   bookmarkedQuestionIds: Set<string>;
-  onUpdateProfile: (next: AspirantProfile) => Promise<void>;
+  onAuthenticated: (user: User, profile: UpscCloudProfile) => Promise<void>;
+  onProfileUpdated: (profile: UpscCloudProfile) => void;
+  onSignOut: () => Promise<void>;
   onToggleBookmarkQuestion: (q: QuizQuestion) => void;
   onCompleteDailyQuiz: (result: DailyQuizResult) => Promise<void>;
-  onLeaderboardSnapshot?: (snapshot: GlobalLeaderboardSnapshot) => void;
+  onRankUpdate?: (info: LiveSupabaseRankInfo) => void;
   onEnterStudio: () => void;
 }
 
@@ -60,15 +70,17 @@ function rankBadge(rank: number): string {
 
 export default function DailyQuizLanding({
   articles,
-  profile,
+  authUser,
+  cloudProfile,
   existingResult,
   streakDays,
-  proxyUrl,
   bookmarkedQuestionIds,
-  onUpdateProfile,
+  onAuthenticated,
+  onProfileUpdated,
+  onSignOut,
   onToggleBookmarkQuestion,
   onCompleteDailyQuiz,
-  onLeaderboardSnapshot,
+  onRankUpdate,
   onEnterStudio,
 }: DailyQuizLandingProps) {
   const { width } = useWindowDimensions();
@@ -79,7 +91,6 @@ export default function DailyQuizLanding({
     [articles]
   );
 
-  // If user already completed today's quiz, start on Results/Leaderboard view
   const [phase, setPhase] = useState<'quiz' | 'results'>(
     existingResult ? 'results' : 'quiz'
   );
@@ -91,25 +102,30 @@ export default function DailyQuizLanding({
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [elapsedSec, setElapsedSec] = useState(0);
   const [showReview, setShowReview] = useState(false);
+
+  // Real Supabase leaderboard state
+  const [boardScope, setBoardScope] = useState<'today' | 'all'>('today');
   const [boardFilter, setBoardFilter] = useState<'top10' | 'all'>('top10');
-  const [boardScope, setBoardScope] = useState<LeaderboardScope>('today');
-  const [refreshingBoard, setRefreshingBoard] = useState(false);
+  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [syncedAt, setSyncedAt] = useState<string | null>(null);
+  const [boardError, setBoardError] = useState<string | null>(null);
+  const [tableMissing, setTableMissing] = useState(false);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
 
-  // Editable aspirant profile
+  // Edit username/state for signed-in users
   const [editingProfile, setEditingProfile] = useState(false);
-  const [nameInput, setNameInput] = useState(profile.name);
-  const [stateInput, setStateInput] = useState(profile.state);
+  const [usernameInput, setUsernameInput] = useState(cloudProfile?.username ?? '');
+  const [stateInput, setStateInput] = useState(cloudProfile?.state ?? '');
+  const [profileErr, setProfileErr] = useState<string | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
 
-  // Real remote leaderboard state
-  const [serverEntries, setServerEntries] = useState<Omit<LeaderboardEntry, 'rank'>[]>([]);
-  const [storageKind, setStorageKind] = useState<LeaderboardStorageKind>('offline');
-  const [syncedAt, setSyncedAt] = useState<string | null>(null);
+  const isUnlocked = Boolean(authUser && cloudProfile);
 
   useEffect(() => {
-    setNameInput(profile.name);
-    setStateInput(profile.state);
-  }, [profile]);
+    setUsernameInput(cloudProfile?.username ?? '');
+    setStateInput(cloudProfile?.state ?? '');
+  }, [cloudProfile]);
 
   useEffect(() => {
     if (existingResult && !activeResult) {
@@ -118,124 +134,110 @@ export default function DailyQuizLanding({
     }
   }, [existingResult, activeResult]);
 
-  async function refreshLeaderboard(scopeOverride?: LeaderboardScope) {
-    const scopeToFetch = scopeOverride ?? boardScope;
-    setRefreshingBoard(true);
-    const resp = await fetchRemoteLeaderboard(
-      builtQuiz.todayKey,
-      scopeToFetch,
-      proxyUrl || undefined
-    );
-    setRefreshingBoard(false);
-    if (resp.ok) {
-      setServerEntries(resp.entries);
-      setStorageKind(resp.storage);
-      setSyncedAt(resp.syncedAt);
-    } else {
-      setStorageKind('offline');
-    }
-  }
-
-  useEffect(() => {
-    void refreshLeaderboard(boardScope);
-    const intervalId = setInterval(() => {
-      void refreshLeaderboard(boardScope);
-    }, 15000);
-    return () => clearInterval(intervalId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [builtQuiz.todayKey, boardScope, proxyUrl]);
-
   useEffect(() => {
     if (phase !== 'quiz') return;
     const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => clearInterval(id);
   }, [phase]);
 
-  const leaderboard = useMemo(
-    () =>
-      computeRealLeaderboard({
-        dateKey: builtQuiz.todayKey,
-        scope: boardScope,
-        profile,
-        userResult: activeResult,
-        userStreak: streakDays + (activeResult ? 1 : 0),
-        serverEntries,
-        storage: storageKind,
-        syncedAt,
-      }),
-    [
-      builtQuiz.todayKey,
-      boardScope,
-      profile,
-      activeResult,
-      streakDays,
-      serverEntries,
-      storageKind,
-      syncedAt,
-    ]
-  );
-
-  useEffect(() => {
-    if (onLeaderboardSnapshot) {
-      onLeaderboardSnapshot(leaderboard);
-    }
-  }, [leaderboard, onLeaderboardSnapshot]);
-
-  const visibleBoardEntries = useMemo(() => {
-    if (boardFilter === 'all') return leaderboard.entries;
-    const top10 = leaderboard.entries.slice(0, 10);
-    if (
-      leaderboard.userEntry &&
-      !top10.some((e) => e.playerId === leaderboard.userEntry?.playerId)
-    ) {
-      return [...top10, leaderboard.userEntry];
-    }
-    return top10;
-  }, [boardFilter, leaderboard]);
-
-  async function handleSaveProfile() {
-    const cleanName = nameInput.trim() || 'UPSC Aspirant';
-    const cleanState = stateInput.trim() || 'India';
-    const updated: AspirantProfile = {
-      ...profile,
-      name: cleanName,
-      state: cleanState,
-    };
-    await onUpdateProfile(updated);
-    setEditingProfile(false);
-    if (activeResult) {
-      const resp = await submitRemoteLeaderboardScore({
-        dateKey: builtQuiz.todayKey,
-        profile: updated,
-        result: activeResult,
-        streak: Math.max(1, streakDays),
-        proxyBaseUrl: proxyUrl || undefined,
-      });
-      if (resp.ok) {
-        setServerEntries(resp.entries);
-        setStorageKind(resp.storage);
-        setSyncedAt(resp.syncedAt);
-      }
-    }
-  }
-
-  async function handleShareQuiz() {
-    const rankStr = leaderboard.userEntry
-      ? `Rank #${leaderboard.userEntry.rank}/${leaderboard.totalAspirants} (${leaderboard.userEntry.accuracy}%)`
-      : 'Take today’s challenge';
-    const url =
-      Platform.OS === 'web' && typeof window !== 'undefined'
-        ? window.location.href
-        : 'https://www.hindustantimes.com/';
-    const message = `I just took the UPSC Daily Current Affairs Quiz (${builtQuiz.prevLabel}) — ${rankStr}! Compete live on the Global Leaderboard: ${url}`;
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      await navigator.clipboard.writeText(message);
-      setShareNotice('Challenge link copied — share with fellow aspirants to compete live!');
-      setTimeout(() => setShareNotice(null), 3000);
+  async function loadBoard(scopeOverride?: 'today' | 'all') {
+    if (!authUser || !cloudProfile) return;
+    const scopeToFetch = scopeOverride ?? boardScope;
+    setRefreshing(true);
+    setBoardError(null);
+    const resp = await fetchSupabaseLeaderboard({
+      dateKey: builtQuiz.todayKey,
+      scope: scopeToFetch,
+      currentUserId: authUser.id,
+    });
+    setRefreshing(false);
+    if (resp.tableMissing) {
+      setTableMissing(true);
+      setBoardError('Run supabase/migrations/20261226003000_upsc_leaderboard_schema.sql in Supabase SQL Editor.');
       return;
     }
-    await Share.share({ message, title: 'UPSC Daily Quiz Global Challenge' });
+    if (!resp.ok) {
+      setBoardError(resp.error ?? 'Could not fetch live Supabase rankings.');
+      return;
+    }
+    setTableMissing(false);
+    setEntries(resp.entries);
+    setSyncedAt(resp.syncedAt);
   }
+
+  // Initial fetch + Supabase Realtime live updates (only when authenticated)
+  useEffect(() => {
+    if (!isUnlocked) {
+      setEntries([]);
+      return;
+    }
+    void loadBoard(boardScope);
+    const unsubscribe = subscribeToLeaderboardChanges(() => {
+      void loadBoard(boardScope);
+    });
+    return () => unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isUnlocked, boardScope, builtQuiz.todayKey, authUser?.id]);
+
+  // Auto-submit completed quiz whenever user signs in / creates username
+  useEffect(() => {
+    if (!isUnlocked || !cloudProfile || !activeResult) return;
+    let cancelled = false;
+    (async () => {
+      const resp = await submitScoreToSupabase({
+        profile: cloudProfile,
+        result: activeResult,
+        streak: Math.max(1, streakDays + 1),
+      });
+      if (cancelled) return;
+      if (resp.tableMissing) {
+        setTableMissing(true);
+        setBoardError('Run supabase/migrations/20261226003000_upsc_leaderboard_schema.sql in Supabase SQL Editor.');
+      } else if (resp.ok) {
+        await loadBoard('today');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isUnlocked, cloudProfile?.user_id, cloudProfile?.username, activeResult?.completedAt]);
+
+  const userEntry = useMemo(
+    () => entries.find((e) => e.isCurrentUser) ?? null,
+    [entries]
+  );
+
+  const averagePct = useMemo(() => {
+    if (entries.length === 0) return 0;
+    return Math.round(
+      entries.reduce((sum, e) => sum + e.accuracy, 0) / entries.length
+    );
+  }, [entries]);
+
+  const topPercent = useMemo(() => {
+    if (!userEntry || entries.length === 0) return null;
+    return Math.max(1, Math.ceil((userEntry.rank / entries.length) * 100));
+  }, [userEntry, entries.length]);
+
+  useEffect(() => {
+    if (!onRankUpdate) return;
+    onRankUpdate({
+      rank: userEntry?.rank ?? null,
+      total: entries.length,
+      accuracy: activeResult?.accuracy ?? userEntry?.accuracy ?? 0,
+      username: cloudProfile?.username ?? null,
+    });
+  }, [userEntry, entries.length, activeResult?.accuracy, cloudProfile?.username, onRankUpdate]);
+
+  const visibleRows = useMemo(() => {
+    if (boardFilter === 'all') return entries;
+    const top10 = entries.slice(0, 10);
+    if (userEntry && !top10.some((e) => e.playerId === userEntry.playerId)) {
+      return [...top10, userEntry];
+    }
+    return top10;
+  }, [entries, boardFilter, userEntry]);
 
   async function handleSubmitQuiz() {
     const total = builtQuiz.questions.length;
@@ -263,19 +265,65 @@ export default function DailyQuizLanding({
     setPhase('results');
     await onCompleteDailyQuiz(result);
 
-    const resp = await submitRemoteLeaderboardScore({
-      dateKey: builtQuiz.todayKey,
-      profile,
-      result,
-      streak: Math.max(1, streakDays + 1),
-      proxyBaseUrl: proxyUrl || undefined,
-    });
-    if (resp.ok) {
-      setServerEntries(resp.entries);
-      setStorageKind(resp.storage);
-      setSyncedAt(resp.syncedAt);
-      setBoardScope('today');
+    if (cloudProfile) {
+      const resp = await submitScoreToSupabase({
+        profile: cloudProfile,
+        result,
+        streak: Math.max(1, streakDays + 1),
+      });
+      if (resp.ok) {
+        setBoardScope('today');
+        await loadBoard('today');
+      } else if (resp.tableMissing) {
+        setTableMissing(true);
+        setBoardError('Run supabase/migrations/20261226003000_upsc_leaderboard_schema.sql in Supabase SQL Editor.');
+      }
     }
+  }
+
+  async function handleSaveProfileEdit() {
+    if (!authUser) return;
+    setSavingProfile(true);
+    setProfileErr(null);
+    const resp = await upsertUpscProfile({
+      userId: authUser.id,
+      username: usernameInput,
+      state: stateInput || 'India',
+    });
+    setSavingProfile(false);
+    if (resp.error || !resp.profile) {
+      setProfileErr(resp.error ?? 'Could not update username.');
+      return;
+    }
+    onProfileUpdated(resp.profile);
+    setEditingProfile(false);
+    await loadBoard(boardScope);
+  }
+
+  async function handleSignOutClick() {
+    await signOutUpscAccount();
+    setEntries([]);
+    setEditingProfile(false);
+    await onSignOut();
+  }
+
+  async function handleShareQuiz() {
+    const rankStr =
+      userEntry && isUnlocked
+        ? `Rank #${userEntry.rank}/${entries.length} as @${cloudProfile?.username} (${userEntry.accuracy}%)`
+        : 'Take today’s challenge free — sign in with Gmail for live Global Rank';
+    const url =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? window.location.href
+        : 'https://www.hindustantimes.com/';
+    const message = `UPSC Daily Current Affairs Quiz (${builtQuiz.prevLabel}) — ${rankStr}! Compete here: ${url}`;
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(message);
+      setShareNotice('Invite message copied — share with friends to compete live!');
+      setTimeout(() => setShareNotice(null), 3000);
+      return;
+    }
+    await Share.share({ message, title: 'UPSC Daily Quiz Global Challenge' });
   }
 
   function handleRetake() {
@@ -286,64 +334,54 @@ export default function DailyQuizLanding({
     setPhase('quiz');
   }
 
-  function renderLeaderboardCard(expandedMode: boolean) {
-    const rows = expandedMode ? visibleBoardEntries : leaderboard.entries.slice(0, 6);
-    const isPersistentLive =
-      storageKind === 'upstash-redis' || storageKind === 'local-disk';
-    const statusLabel =
-      storageKind === 'upstash-redis'
-        ? '● Live Cloud DB'
-        : storageKind === 'local-disk'
-          ? '● Live Local DB'
-          : storageKind === 'memory-ephemeral'
-            ? '● Live (In-Memory)'
-            : 'Offline';
-    const statusPalette = isPersistentLive
-      ? { bg: COLORS.accentSoft, border: COLORS.accentBorder, text: COLORS.accentText }
-      : storageKind === 'memory-ephemeral'
-        ? { bg: COLORS.amberSoft, border: COLORS.amberBorder, text: COLORS.amberText }
-        : { bg: COLORS.redSoft, border: COLORS.redBorder, text: COLORS.redText };
+  function renderGlobalPanel(expandedMode: boolean) {
+    // Gate Global Rank behind Gmail account + chosen username
+    if (!isUnlocked) {
+      return (
+        <GmailRankAuthCard
+          authUser={authUser}
+          needsUsername={Boolean(authUser && !cloudProfile)}
+          pendingScoreLabel={
+            activeResult ? `${activeResult.score}/${activeResult.total}` : undefined
+          }
+          compact={!expandedMode}
+          onAuthenticated={onAuthenticated}
+        />
+      );
+    }
+
+    const rows = expandedMode ? visibleRows : entries.slice(0, 6);
 
     return (
       <View style={styles.boardCard}>
         <View style={styles.boardHeader}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.boardEyebrow}>REAL GLOBAL DASHBOARD</Text>
+            <Text style={styles.boardEyebrow}>REAL SUPABASE GLOBAL DASHBOARD</Text>
             <Text style={styles.boardTitle}>
               {boardScope === 'today' ? 'Today’s Live Ranking' : 'All-Time Live Ranking'}
             </Text>
           </View>
-          <View
-            style={[
-              styles.cohortPill,
-              {
-                backgroundColor: statusPalette.bg,
-                borderColor: statusPalette.border,
-              },
-            ]}
-          >
-            <Text style={[styles.cohortPillText, { color: statusPalette.text }]}>
-              {statusLabel}
-            </Text>
+          <View style={styles.liveBadge}>
+            <Text style={styles.liveBadgeText}>● Live</Text>
           </View>
         </View>
 
         <View style={styles.boardStatsRow}>
           <View style={styles.boardMiniStat}>
             <Text style={styles.boardMiniNum}>
-              {leaderboard.userEntry ? `#${leaderboard.userEntry.rank}` : '—'}
+              {userEntry ? `#${userEntry.rank}` : '—'}
             </Text>
             <Text style={styles.boardMiniLbl}>Your Rank</Text>
           </View>
           <View style={styles.boardMiniStat}>
-            <Text style={styles.boardMiniNum}>{leaderboard.totalAspirants}</Text>
+            <Text style={styles.boardMiniNum}>{entries.length}</Text>
             <Text style={styles.boardMiniLbl}>Real Users</Text>
           </View>
           <View style={styles.boardMiniStat}>
             <Text style={styles.boardMiniNum}>
-              {leaderboard.totalAspirants > 0 ? `${leaderboard.averagePct}%` : '—'}
+              {entries.length > 0 ? `${averagePct}%` : '—'}
             </Text>
-            <Text style={styles.boardMiniLbl}>Live Avg</Text>
+            <Text style={styles.boardMiniLbl}>Global Avg</Text>
           </View>
         </View>
 
@@ -363,12 +401,12 @@ export default function DailyQuizLanding({
             onPress={() => setBoardScope('all')}
           />
           <EngageButton
-            label={refreshingBoard ? 'Syncing' : 'Refresh'}
+            label={refreshing ? 'Syncing' : 'Refresh'}
             icon="↻"
             variant="softIndigo"
             size="sm"
-            loading={refreshingBoard}
-            onPress={() => void refreshLeaderboard()}
+            loading={refreshing}
+            onPress={() => void loadBoard()}
           />
           <EngageButton
             label="Invite"
@@ -379,7 +417,7 @@ export default function DailyQuizLanding({
           />
         </View>
 
-        {expandedMode && leaderboard.totalAspirants > 10 ? (
+        {expandedMode && entries.length > 10 ? (
           <View style={styles.boardFilterRow}>
             <FilterChip
               label="Top 10"
@@ -389,7 +427,7 @@ export default function DailyQuizLanding({
               onPress={() => setBoardFilter('top10')}
             />
             <FilterChip
-              label={`All (${leaderboard.totalAspirants})`}
+              label={`All (${entries.length})`}
               active={boardFilter === 'all'}
               accentColor={COLORS.indigo}
               compact
@@ -398,15 +436,21 @@ export default function DailyQuizLanding({
           </View>
         ) : null}
 
-        {shareNotice ? (
-          <Text style={styles.shareBanner}>{shareNotice}</Text>
+        {boardError ? (
+          <Text style={styles.errBanner}>{boardError}</Text>
         ) : null}
+        {tableMissing ? (
+          <Text style={styles.hintBanner}>
+            Open Supabase SQL Editor for your POS billing project and run: supabase/migrations/20261226003000_upsc_leaderboard_schema.sql
+          </Text>
+        ) : null}
+        {shareNotice ? <Text style={styles.shareBanner}>{shareNotice}</Text> : null}
 
-        {rows.length === 0 ? (
+        {rows.length === 0 && !boardError ? (
           <View style={styles.emptyBoard}>
-            <Text style={styles.emptyBoardTitle}>No real submissions yet today</Text>
+            <Text style={styles.emptyBoardTitle}>No submissions yet today</Text>
             <Text style={styles.emptyBoardSub}>
-              Complete the 5-question Daily Quiz to claim Rank #1 on the live global board!
+              Complete today’s Daily Quiz to claim Rank #1 as @{cloudProfile?.username}!
             </Text>
           </View>
         ) : (
@@ -435,7 +479,7 @@ export default function DailyQuizLanding({
                         style={[styles.leaderName, isMe && { color: COLORS.indigoText }]}
                         numberOfLines={1}
                       >
-                        {entry.name}
+                        @{entry.name}
                       </Text>
                       {isMe ? (
                         <View style={styles.youBadge}>
@@ -462,19 +506,20 @@ export default function DailyQuizLanding({
           </View>
         )}
 
-        <Text style={styles.boardFootnote}>
-          {storageKind === 'upstash-redis'
-            ? `Real user data persisted in cloud Redis · Auto-refreshes every 15s${
-                syncedAt ? ` · Synced ${new Date(syncedAt).toLocaleTimeString('en-IN')}` : ''
-              }`
-            : storageKind === 'local-disk'
-              ? `Real user data persisted in server/data/leaderboard.json · Auto-refreshes every 15s${
-                  syncedAt ? ` · Synced ${new Date(syncedAt).toLocaleTimeString('en-IN')}` : ''
-                }`
-              : storageKind === 'memory-ephemeral'
-                ? 'Live real submissions only (no fake peers). Set UPSTASH_REDIS_REST_URL & UPSTASH_REDIS_REST_TOKEN in Vercel for permanent cross-instance storage.'
-                : 'Offline — showing your local saved score only. Start "npm run api" locally or deploy to Vercel to sync live rankings.'}
-        </Text>
+        <View style={styles.boardFooter}>
+          <Text style={styles.boardFootnote}>
+            Only public usernames shown — Gmail addresses stay private.
+            {syncedAt ? ` · Synced ${new Date(syncedAt).toLocaleTimeString('en-IN')}` : ''}
+          </Text>
+          <View style={styles.accountLinks}>
+            <Pressable onPress={() => setEditingProfile((v) => !v)}>
+              <Text style={styles.linkText}>Edit @{cloudProfile?.username}</Text>
+            </Pressable>
+            <Pressable onPress={() => void handleSignOutClick()}>
+              <Text style={[styles.linkText, { color: COLORS.redText }]}>Sign Out</Text>
+            </Pressable>
+          </View>
+        </View>
       </View>
     );
   }
@@ -488,11 +533,8 @@ export default function DailyQuizLanding({
 
   return (
     <SafeAreaView style={styles.root}>
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-      >
-        {/* Top Brand + Profile Bar */}
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+        {/* Top Hero */}
         <View style={styles.topHeader}>
           <View style={{ flex: 1, minWidth: 230, gap: 4 }}>
             <View style={styles.eyebrowRow}>
@@ -503,33 +545,32 @@ export default function DailyQuizLanding({
             </View>
             <Text style={styles.heroTitle}>
               {phase === 'results'
-                ? 'Daily Quiz Complete — Check Your Global Rank'
-                : 'Yesterday’s Current Affairs Daily Challenge'}
+                ? 'Quiz Complete — Score & Global Rank'
+                : 'Yesterday’s Current Affairs Daily Quiz'}
             </Text>
             <Text style={styles.heroSub}>
               {phase === 'results'
-                ? 'Review your score, global standing, and option-by-option explanations — then jump straight into today’s 3-pillar studio.'
-                : `${builtQuiz.questions.length} crisp UPSC MCQs from ${
+                ? isUnlocked
+                  ? 'Your real score is live on Supabase! Review your global rank and explanations, then continue to the 3-pillar Studio.'
+                  : 'You completed the quiz! Below is your real score. Sign in with Gmail & pick a username to unlock your Global Rank, or continue straight to the Studio.'
+                : `No login needed to take the quiz! ${builtQuiz.questions.length} UPSC MCQs from ${
                     builtQuiz.exactPrevDayCount > 0
-                      ? `${builtQuiz.prevLabel} (${builtQuiz.exactPrevDayCount} previous-day + latest highlights)`
-                      : 'the most recent current affairs highlights'
-                  }. Complete it to unlock your Global Rank & open the Studio.`}
+                      ? `${builtQuiz.prevLabel} current affairs`
+                      : 'the latest current affairs'
+                  }. Create a free Gmail account anytime to see your Global Rank.`}
             </Text>
           </View>
 
           <View style={styles.headerActions}>
-            <Pressable
-              onPress={() => setEditingProfile((v) => !v)}
-              style={({ pressed }) => [
-                styles.profileChip,
-                { transform: [{ scale: pressed ? 0.96 : 1 }] },
-              ]}
-            >
-              <Text style={styles.profileName} numberOfLines={1}>
-                👤 {profile.name}
-              </Text>
-              <Text style={styles.profileEdit}>Edit</Text>
-            </Pressable>
+            {isUnlocked && cloudProfile ? (
+              <Pressable
+                onPress={() => setEditingProfile((v) => !v)}
+                style={styles.profileChip}
+              >
+                <Text style={styles.profileName}>@{cloudProfile.username}</Text>
+                <Text style={styles.profileEdit}>Edit</Text>
+              </Pressable>
+            ) : null}
 
             <EngageButton
               label={phase === 'results' ? 'Open Studio →' : 'Skip to Studio'}
@@ -540,15 +581,17 @@ export default function DailyQuizLanding({
           </View>
         </View>
 
-        {editingProfile ? (
+        {editingProfile && isUnlocked ? (
           <View style={styles.profileEditor}>
-            <Text style={styles.editorLabel}>Leaderboard Profile</Text>
+            <Text style={styles.editorLabel}>Update Public Leaderboard Profile</Text>
             <View style={styles.editorRow}>
               <TextInput
-                value={nameInput}
-                onChangeText={setNameInput}
-                placeholder="Your display name"
+                value={usernameInput}
+                onChangeText={setUsernameInput}
+                placeholder="Username (3-20 chars)"
                 placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+                autoCorrect={false}
                 style={styles.editorInput}
               />
               <TextInput
@@ -562,19 +605,24 @@ export default function DailyQuizLanding({
                 label="Save"
                 icon="✓"
                 variant="emerald"
-                size="md"
-                onPress={() => void handleSaveProfile()}
+                loading={savingProfile}
+                onPress={() => void handleSaveProfileEdit()}
               />
             </View>
+            {profileErr ? <Text style={styles.errBanner}>{profileErr}</Text> : null}
           </View>
         ) : null}
 
-        {/* --- PHASE 1: DAILY QUIZ RUNNER --- */}
+        {/* PHASE 1: GUEST-FRIENDLY QUIZ RUNNER */}
         {phase === 'quiz' && currentQ ? (
-          <View style={[styles.splitLayout, isWide && { flexDirection: 'row', alignItems: 'flex-start' }]}>
-            <View style={[styles.quizColumn, isWide && { flex: 1.45 }]}>
+          <View
+            style={[
+              styles.splitLayout,
+              isWide && { flexDirection: 'row', alignItems: 'flex-start' },
+            ]}
+          >
+            <View style={[styles.quizColumn, isWide && { flex: 1.4 }]}>
               <View style={styles.quizCard}>
-                {/* Progress + Timer */}
                 <View style={styles.quizTopBar}>
                   <View style={styles.navDots}>
                     {builtQuiz.questions.map((q, idx) => {
@@ -614,7 +662,6 @@ export default function DailyQuizLanding({
                     <DifficultyBadge level={currentQ.difficulty} />
                     {currentQ.isPyqLinked ? <PyqBadge /> : null}
                   </View>
-
                   <EngageButton
                     label={isCurrentBookmarked ? 'Saved' : 'Save'}
                     icon={isCurrentBookmarked ? '★' : '☆'}
@@ -697,7 +744,6 @@ export default function DailyQuizLanding({
                     disabled={currentIndex === 0}
                     onPress={() => setCurrentIndex((i) => Math.max(0, i - 1))}
                   />
-
                   {currentIndex < builtQuiz.questions.length - 1 ? (
                     <EngageButton
                       label="Next →"
@@ -706,8 +752,8 @@ export default function DailyQuizLanding({
                     />
                   ) : (
                     <EngageButton
-                      label={`Submit & See Rank (${answeredCount}/${builtQuiz.questions.length})`}
-                      icon="🏆"
+                      label={`Finish Quiz (${answeredCount}/${builtQuiz.questions.length})`}
+                      icon="🏁"
                       variant="emerald"
                       onPress={() => void handleSubmitQuiz()}
                     />
@@ -721,15 +767,14 @@ export default function DailyQuizLanding({
             </View>
 
             <View style={[styles.sideColumn, isWide && { flex: 1 }]}>
-              {renderLeaderboardCard(false)}
+              {renderGlobalPanel(false)}
             </View>
           </View>
         ) : null}
 
-        {/* --- PHASE 2: SCORE, GLOBAL RANK & CONTINUE TO STUDIO --- */}
+        {/* PHASE 2: SCORE, GATED/LIVE GLOBAL RANK & CONTINUE TO STUDIO */}
         {phase === 'results' && activeResult ? (
           <View style={styles.stack}>
-            {/* Score + Global Rank Showcase */}
             <View style={styles.resultsHero}>
               <View style={styles.kpiRow}>
                 <View style={[styles.resKpi, styles.resKpiEmerald]}>
@@ -743,31 +788,26 @@ export default function DailyQuizLanding({
                 <View style={[styles.resKpi, styles.resKpiIndigo]}>
                   <Text style={styles.resKpiLbl}>GLOBAL RANK</Text>
                   <Text style={styles.resKpiVal}>
-                    {leaderboard.userEntry ? `#${leaderboard.userEntry.rank}` : '#—'}
+                    {isUnlocked
+                      ? userEntry
+                        ? `#${userEntry.rank}`
+                        : '#—'
+                      : '🔒 Locked'}
                   </Text>
                   <Text style={styles.resKpiSub}>
-                    of {leaderboard.totalAspirants} aspirants
+                    {isUnlocked
+                      ? `of ${entries.length} real aspirants`
+                      : 'Sign in with Gmail below'}
                   </Text>
                 </View>
 
                 <View style={[styles.resKpi, styles.resKpiAmber]}>
                   <Text style={styles.resKpiLbl}>PERCENTILE</Text>
                   <Text style={styles.resKpiVal}>
-                    Top{' '}
-                    {leaderboard.userEntry
-                      ? Math.max(
-                          1,
-                          Math.ceil(
-                            (leaderboard.userEntry.rank /
-                              Math.max(1, leaderboard.totalAspirants)) *
-                              100
-                          )
-                        )
-                      : 100}
-                    %
+                    {isUnlocked && topPercent ? `Top ${topPercent}%` : '🔒'}
                   </Text>
                   <Text style={styles.resKpiSub}>
-                    Global avg: {leaderboard.averagePct}%
+                    {isUnlocked ? `Global avg: ${averagePct}%` : 'Verified users only'}
                   </Text>
                 </View>
 
@@ -779,40 +819,6 @@ export default function DailyQuizLanding({
                   <Text style={styles.resKpiSub}>
                     News: {activeResult.sourceDateLabel}
                   </Text>
-                </View>
-              </View>
-
-              {/* Comparison bar */}
-              <View style={styles.compareBox}>
-                <View style={styles.compareRow}>
-                  <Text style={styles.compareLbl}>You ({activeResult.accuracy}%)</Text>
-                  <View style={styles.barTrack}>
-                    <View
-                      style={[
-                        styles.barFill,
-                        {
-                          width: `${activeResult.accuracy}%`,
-                          backgroundColor: COLORS.accent,
-                        },
-                      ]}
-                    />
-                  </View>
-                </View>
-                <View style={styles.compareRow}>
-                  <Text style={styles.compareLbl}>
-                    Global Avg ({leaderboard.averagePct}%)
-                  </Text>
-                  <View style={styles.barTrack}>
-                    <View
-                      style={[
-                        styles.barFill,
-                        {
-                          width: `${leaderboard.averagePct}%`,
-                          backgroundColor: COLORS.indigo,
-                        },
-                      ]}
-                    />
-                  </View>
                 </View>
               </View>
 
@@ -842,13 +848,11 @@ export default function DailyQuizLanding({
               </View>
             </View>
 
-            {renderLeaderboardCard(true)}
+            {renderGlobalPanel(true)}
 
             {showReview ? (
               <View style={styles.stack}>
-                <Text style={styles.reviewHeading}>
-                  Option-by-Option Answer Review
-                </Text>
+                <Text style={styles.reviewHeading}>Option-by-Option Answer Review</Text>
                 {activeResult.questions.map((q, idx) => {
                   const picked = activeResult.answers[q.id];
                   const isRight = picked === q.correctIndex;
@@ -944,18 +948,8 @@ const styles = StyleSheet.create({
     ...createButtonShadow('rgba(79, 70, 229, 0.3)', 'glow'),
   },
   eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  liveDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
-    backgroundColor: '#34D399',
-  },
-  topEyebrow: {
-    color: '#6EE7B7',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.9,
-  },
+  liveDot: { width: 8, height: 8, borderRadius: 999, backgroundColor: '#34D399' },
+  topEyebrow: { color: '#6EE7B7', fontSize: 11, fontWeight: '800', letterSpacing: 0.9 },
   heroTitle: { color: '#FFFFFF', fontSize: 23, fontWeight: '800', lineHeight: 30 },
   heroSub: { color: '#CBD5E1', fontSize: 13, lineHeight: 19, maxWidth: 680 },
   headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
@@ -970,7 +964,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 999,
   },
-  profileName: { color: '#FFFFFF', fontSize: 12, fontWeight: '700', maxWidth: 130 },
+  profileName: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   profileEdit: { color: '#93C5FD', fontSize: 11, fontWeight: '700' },
   profileEditor: {
     backgroundColor: '#FFFFFF',
@@ -1105,20 +1099,17 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   boardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  boardEyebrow: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    color: COLORS.indigo,
-  },
+  boardEyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 0.8, color: COLORS.indigo },
   boardTitle: { fontSize: 17, fontWeight: '800', color: COLORS.ink },
-  cohortPill: {
+  liveBadge: {
+    backgroundColor: COLORS.accentSoft,
+    borderColor: COLORS.accentBorder,
+    borderWidth: 1,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
-    borderWidth: 1,
   },
-  cohortPillText: { fontSize: 10.5, fontWeight: '800' },
+  liveBadgeText: { color: COLORS.accentText, fontSize: 10.5, fontWeight: '800' },
   boardStatsRow: { flexDirection: 'row', gap: 8 },
   boardMiniStat: {
     flex: 1,
@@ -1132,6 +1123,26 @@ const styles = StyleSheet.create({
   boardMiniNum: { fontSize: 18, fontWeight: '800', color: COLORS.ink },
   boardMiniLbl: { fontSize: 10.5, fontWeight: '600', color: COLORS.muted },
   boardFilterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+  errBanner: {
+    backgroundColor: COLORS.redSoft,
+    color: COLORS.redText,
+    borderWidth: 1,
+    borderColor: COLORS.redBorder,
+    fontSize: 11.5,
+    fontWeight: '600',
+    padding: 9,
+    borderRadius: 9,
+  },
+  hintBanner: {
+    backgroundColor: COLORS.amberSoft,
+    color: COLORS.amberText,
+    borderWidth: 1,
+    borderColor: COLORS.amberBorder,
+    fontSize: 11.5,
+    fontWeight: '600',
+    padding: 9,
+    borderRadius: 9,
+  },
   shareBanner: {
     backgroundColor: COLORS.accentSoft,
     color: COLORS.accentText,
@@ -1172,18 +1183,21 @@ const styles = StyleSheet.create({
   rankText: { fontSize: 13, fontWeight: '800', color: COLORS.inkSoft },
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   leaderName: { fontSize: 13.5, fontWeight: '700', color: COLORS.ink, flexShrink: 1 },
-  youBadge: {
-    backgroundColor: COLORS.indigo,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 6,
-  },
+  youBadge: { backgroundColor: COLORS.indigo, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6 },
   youBadgeText: { color: '#FFFFFF', fontSize: 9.5, fontWeight: '800' },
   leaderMeta: { fontSize: 11, color: COLORS.muted, fontWeight: '500', marginTop: 1 },
   scoreCol: { alignItems: 'flex-end' },
   leaderScore: { fontSize: 13.5, fontWeight: '800', color: COLORS.ink },
   leaderPct: { fontSize: 11, fontWeight: '700', color: COLORS.accentText },
+  boardFooter: {
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 8,
+    gap: 6,
+  },
   boardFootnote: { fontSize: 11, color: COLORS.muted, lineHeight: 16 },
+  accountLinks: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  linkText: { fontSize: 12, fontWeight: '700', color: COLORS.indigoText },
   stack: { gap: 14 },
   resultsHero: {
     backgroundColor: '#13203A',
@@ -1194,56 +1208,17 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(52, 211, 153, 0.3)',
   },
   kpiRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  resKpi: {
-    flex: 1,
-    minWidth: 135,
-    borderRadius: 16,
-    padding: 14,
-    gap: 3,
-    borderWidth: 1,
-  },
-  resKpiEmerald: {
-    backgroundColor: 'rgba(16, 185, 129, 0.16)',
-    borderColor: 'rgba(52, 211, 153, 0.4)',
-  },
-  resKpiIndigo: {
-    backgroundColor: 'rgba(99, 102, 241, 0.2)',
-    borderColor: 'rgba(165, 180, 252, 0.4)',
-  },
-  resKpiAmber: {
-    backgroundColor: 'rgba(245, 158, 11, 0.18)',
-    borderColor: 'rgba(252, 211, 77, 0.4)',
-  },
-  resKpiSky: {
-    backgroundColor: 'rgba(14, 165, 233, 0.18)',
-    borderColor: 'rgba(125, 211, 252, 0.4)',
-  },
-  resKpiLbl: {
-    color: '#CBD5E1',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
-  resKpiVal: { color: '#FFFFFF', fontSize: 26, fontWeight: '800' },
+  resKpi: { flex: 1, minWidth: 135, borderRadius: 16, padding: 14, gap: 3, borderWidth: 1 },
+  resKpiEmerald: { backgroundColor: 'rgba(16, 185, 129, 0.16)', borderColor: 'rgba(52, 211, 153, 0.4)' },
+  resKpiIndigo: { backgroundColor: 'rgba(99, 102, 241, 0.2)', borderColor: 'rgba(165, 180, 252, 0.4)' },
+  resKpiAmber: { backgroundColor: 'rgba(245, 158, 11, 0.18)', borderColor: 'rgba(252, 211, 77, 0.4)' },
+  resKpiSky: { backgroundColor: 'rgba(14, 165, 233, 0.18)', borderColor: 'rgba(125, 211, 252, 0.4)' },
+  resKpiLbl: { color: '#CBD5E1', fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  resKpiVal: { color: '#FFFFFF', fontSize: 25, fontWeight: '800' },
   resKpiSub: { color: '#E2E8F0', fontSize: 11.5, fontWeight: '600' },
-  compareBox: { gap: 8 },
-  compareRow: { gap: 4 },
-  compareLbl: { color: '#CBD5E1', fontSize: 12, fontWeight: '700' },
-  barTrack: {
-    height: 8,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    overflow: 'hidden',
-  },
-  barFill: { height: '100%', borderRadius: 999 },
   ctaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' },
   reviewHeading: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
-  reviewCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    gap: 10,
-  },
+  reviewCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 16, gap: 10 },
   qIdx: { fontSize: 12.5, fontWeight: '800', color: COLORS.muted },
   resTag: {
     fontSize: 11,
@@ -1265,14 +1240,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     backgroundColor: COLORS.surfaceMuted,
   },
-  optExpRight: {
-    backgroundColor: COLORS.accentSoft,
-    borderColor: COLORS.accentBorder,
-  },
-  optExpWrong: {
-    backgroundColor: COLORS.redSoft,
-    borderColor: COLORS.redBorder,
-  },
+  optExpRight: { backgroundColor: COLORS.accentSoft, borderColor: COLORS.accentBorder },
+  optExpWrong: { backgroundColor: COLORS.redSoft, borderColor: COLORS.redBorder },
   optExpLetter: { width: 30, fontSize: 12, fontWeight: '800', color: COLORS.muted },
   optExpOpt: { fontSize: 12.5, fontWeight: '700', color: COLORS.ink },
   optExpDesc: { fontSize: 12, color: COLORS.inkSoft, lineHeight: 17 },

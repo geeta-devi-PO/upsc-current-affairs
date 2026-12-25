@@ -8,9 +8,9 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import type { User } from '@supabase/supabase-js';
 import type {
   AppPillar,
-  AspirantProfile,
   BookmarkedQuestion,
   DailyQuizResult,
   GsPaper,
@@ -29,17 +29,15 @@ import { enhanceArticleWithAi, fetchAllHtFeeds } from './src/services/htNews';
 import { getSeedArticles } from './src/data/fallbackArticles';
 import { generateRevisionTest, generateTopicQuiz } from './src/services/quizGenerator';
 import { computePerformanceAnalytics, nextSpacedInterval } from './src/services/analytics';
+import { getDailyQuizDateMeta } from './src/services/dailyQuiz';
+import { supabase } from './src/services/supabase';
 import {
-  computeRealLeaderboard,
-  fetchRemoteLeaderboard,
-  getDailyQuizDateMeta,
-  type GlobalLeaderboardSnapshot,
-} from './src/services/dailyQuiz';
+  fetchUpscProfile,
+  type UpscCloudProfile,
+} from './src/services/upscAuth';
 import { DEFAULT_SYLLABUS_BY_PAPER } from './src/data/syllabusKnowledge';
 import {
-  createDefaultProfile,
   DEFAULT_STUDY_SETTINGS,
-  loadAspirantProfile,
   loadBookmarkedQuestions,
   loadBookmarks,
   loadCachedArticles,
@@ -51,7 +49,6 @@ import {
   loadQuizAttempts,
   loadReminders,
   loadStudySettings,
-  saveAspirantProfile,
   saveBookmarkedQuestions,
   saveBookmarks,
   saveCachedArticles,
@@ -69,7 +66,9 @@ import PracticeScreen from './src/screens/PracticeScreen';
 import ImproveScreen from './src/screens/ImproveScreen';
 import ArticleModal from './src/components/ArticleModal';
 import SettingsModal from './src/components/SettingsModal';
-import DailyQuizLanding from './src/components/DailyQuizLanding';
+import DailyQuizLanding, {
+  type LiveSupabaseRankInfo,
+} from './src/components/DailyQuizLanding';
 import { COLORS, createButtonShadow, PILLAR_THEMES } from './src/theme';
 
 const PILLARS: { id: AppPillar; title: string; subtitle: string; step: string }[] = [
@@ -90,12 +89,16 @@ export default function App() {
   const [reminders, setReminders] = useState<RevisionReminder[]>([]);
   const [settings, setSettings] = useState<StudySettings>(DEFAULT_STUDY_SETTINGS);
   const [proxyUrl, setProxyUrl] = useState('');
-  const [profile, setProfile] = useState<AspirantProfile>(() => createDefaultProfile());
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [cloudProfile, setCloudProfile] = useState<UpscCloudProfile | null>(null);
   const [dailyResults, setDailyResults] = useState<Record<string, DailyQuizResult>>({});
   const [showDailyLanding, setShowDailyLanding] = useState(true);
-  const [liveRankSnapshot, setLiveRankSnapshot] = useState<GlobalLeaderboardSnapshot | null>(
-    null
-  );
+  const [rankInfo, setRankInfo] = useState<LiveSupabaseRankInfo>({
+    rank: null,
+    total: 0,
+    accuracy: 0,
+    username: null,
+  });
 
   const [loading, setLoading] = useState(false);
   const [isDemoData, setIsDemoData] = useState(true);
@@ -130,49 +133,36 @@ export default function App() {
   const todayKey = useMemo(() => getDailyQuizDateMeta().todayKey, []);
   const todayDailyResult = dailyResults[todayKey] ?? null;
 
-  const globalRankSummary = useMemo(
-    () =>
-      liveRankSnapshot ??
-      computeRealLeaderboard({
-        dateKey: todayKey,
-        scope: 'today',
-        profile,
-        userResult: todayDailyResult,
-        userStreak: analytics.streakDays,
-        serverEntries: [],
-        storage: 'offline',
-        syncedAt: null,
-      }),
-    [liveRankSnapshot, todayKey, todayDailyResult, profile, analytics.streakDays]
-  );
-
-  // Keep real rank badge fresh even while browsing the main Studio
+  // Hydrate Supabase Auth session & listen for OAuth / sign-in / sign-out changes
   useEffect(() => {
-    if (showDailyLanding) return;
+    if (!supabase) return;
     let active = true;
-    const syncHeaderRank = async () => {
-      const resp = await fetchRemoteLeaderboard(todayKey, 'today', proxyUrl || undefined);
-      if (!active || !resp.ok) return;
-      setLiveRankSnapshot(
-        computeRealLeaderboard({
-          dateKey: todayKey,
-          scope: 'today',
-          profile,
-          userResult: todayDailyResult,
-          userStreak: analytics.streakDays,
-          serverEntries: resp.entries,
-          storage: resp.storage,
-          syncedAt: resp.syncedAt,
-        })
-      );
+
+    const loadSessionProfile = async (user: User | null) => {
+      if (!active) return;
+      setAuthUser(user);
+      if (!user) {
+        setCloudProfile(null);
+        return;
+      }
+      const resp = await fetchUpscProfile(user.id);
+      if (!active) return;
+      setCloudProfile(resp.profile);
     };
-    void syncHeaderRank();
-    const id = setInterval(() => void syncHeaderRank(), 20000);
+
+    supabase.auth.getSession().then(({ data }) => {
+      void loadSessionProfile(data.session?.user ?? null);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_evt, session) => {
+      void loadSessionProfile(session?.user ?? null);
+    });
+
     return () => {
       active = false;
-      clearInterval(id);
+      listener.subscription.unsubscribe();
     };
-  }, [showDailyLanding, todayKey, proxyUrl, profile, todayDailyResult, analytics.streakDays]);
+  }, []);
 
   const syncLiveFeeds = useCallback(
     async (overrideProxy?: string) => {
@@ -223,7 +213,6 @@ export default function App() {
         savedReminders,
         savedSettings,
         savedProxy,
-        savedProfile,
         savedDailyResults,
       ] = await Promise.all([
         loadCachedArticles(),
@@ -236,7 +225,6 @@ export default function App() {
         loadReminders(),
         loadStudySettings(),
         loadProxyUrl(),
-        loadAspirantProfile(),
         loadDailyQuizResults(),
       ]);
       if (cached.length > 0) {
@@ -252,7 +240,6 @@ export default function App() {
       setReminders(savedReminders);
       setSettings(savedSettings);
       setProxyUrl(savedProxy);
-      setProfile(savedProfile);
       setDailyResults(savedDailyResults);
       void syncLiveFeeds(savedProxy || undefined);
     })();
@@ -439,9 +426,15 @@ export default function App() {
     await saveStudySettings(next);
   }
 
-  async function handleUpdateProfile(next: AspirantProfile) {
-    setProfile(next);
-    await saveAspirantProfile(next);
+  async function handleAuthenticated(user: User, nextProfile: UpscCloudProfile) {
+    setAuthUser(user);
+    setCloudProfile(nextProfile);
+  }
+
+  async function handleSignOut() {
+    setAuthUser(null);
+    setCloudProfile(null);
+    setRankInfo({ rank: null, total: 0, accuracy: 0, username: null });
   }
 
   async function handleCompleteDailyQuiz(result: DailyQuizResult) {
@@ -603,15 +596,17 @@ export default function App() {
     return (
       <DailyQuizLanding
         articles={articles}
-        profile={profile}
+        authUser={authUser}
+        cloudProfile={cloudProfile}
         existingResult={todayDailyResult}
         streakDays={analytics.streakDays}
-        proxyUrl={proxyUrl}
         bookmarkedQuestionIds={bookmarkedQuestionIds}
-        onUpdateProfile={handleUpdateProfile}
+        onAuthenticated={handleAuthenticated}
+        onProfileUpdated={setCloudProfile}
+        onSignOut={handleSignOut}
         onToggleBookmarkQuestion={toggleBookmarkQuestion}
         onCompleteDailyQuiz={handleCompleteDailyQuiz}
-        onLeaderboardSnapshot={setLiveRankSnapshot}
+        onRankUpdate={setRankInfo}
         onEnterStudio={() => setShowDailyLanding(false)}
       />
     );
@@ -638,9 +633,11 @@ export default function App() {
               ]}
             >
               <Text style={styles.rankPillText}>
-                {globalRankSummary.userEntry
-                  ? `🏆 Rank #${globalRankSummary.userEntry.rank}`
-                  : '🏆 Daily Quiz'}
+                {authUser && cloudProfile && rankInfo.rank
+                  ? `🏆 Rank #${rankInfo.rank}`
+                  : authUser && cloudProfile
+                    ? '🏆 Global Board'
+                    : '🔒 Global Rank'}
               </Text>
             </Pressable>
             <View style={styles.statPill}>

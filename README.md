@@ -46,6 +46,11 @@ npm run ios      # iOS simulator / device
 ## Deploying Website to Vercel
 Deploy this repository directly to Vercel — `vercel.json` builds with `npx expo export --platform web` and wires `/api/news`, `/api/digest`, and `/api/leaderboard` serverless functions automatically.
 
-### Environment Variables (optional)
-- `GEMINI_API_KEY`: unlocks AI Deep Briefs & Mains answer feedback in `/api/digest`.
-- `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` (or Vercel KV aliases `KV_REST_API_URL` & `KV_REST_API_TOKEN`): enables permanent, real multi-user global rankings across serverless instances on `/api/leaderboard`. Locally, `npm run api` persists real submissions to `server/data/leaderboard.json` automatically (gitignored).
+### Supabase Setup (Shared with POS Billing)
+- Guest users can take the Daily Quiz and view their own score & option explanations **without logging in**.
+- To view live **Global Rank** and the real peer leaderboard, users create an account with **`@gmail.com`** (or Google OAuth when enabled in Supabase) and choose a unique **public username** (email addresses are never exposed).
+- Run `supabase/migrations/20261226003000_upsc_leaderboard_schema.sql` once in your Supabase SQL Editor (`upsc_profiles`, `upsc_daily_scores`, strict RLS, Realtime, and a guard so UPSC signups do not trigger POS shop creation).
+
+### Environment Variables
+- `EXPO_PUBLIC_SUPABASE_URL` & `EXPO_PUBLIC_SUPABASE_ANON_KEY` (configured locally in `.env`; add both in Vercel Environment Variables before deploying).
+- `GEMINI_API_KEY` (optional): unlocks AI Deep Briefs & Mains answer feedback in `/api/digest`.
