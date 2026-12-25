@@ -9,6 +9,22 @@ import type {
 import { getDefaultProxyBaseUrl } from './htNews';
 import { generateUpscQuiz } from './quizGenerator';
 
+export type LeaderboardStorageKind =
+  | 'upstash-redis'
+  | 'local-disk'
+  | 'memory-ephemeral'
+  | 'offline';
+
+export type LeaderboardScope = 'today' | 'all';
+
+export interface RemoteLeaderboardResponse {
+  ok: boolean;
+  entries: Omit<LeaderboardEntry, 'rank'>[];
+  storage: LeaderboardStorageKind;
+  syncedAt: string | null;
+  error?: string;
+}
+
 export function formatDateKey(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -43,9 +59,9 @@ export function getDailyQuizDateMeta(): {
 }
 
 /**
- * Selects articles from the previous calendar day first. If fewer than 5 exist
- * (for example before a full day of RSS is synced), supplements cleanly with the
- * newest high-relevance articles so the Daily Quiz always has 5 solid questions.
+ * Selects articles from the previous calendar day first. If fewer than `limit` exist
+ * in the current cache/feed, supplements cleanly with the newest high-relevance
+ * articles so the Daily Quiz always stays playable.
  */
 export function selectPreviousDayArticles(articles: HtArticle[], limit = 5): {
   selected: HtArticle[];
@@ -90,37 +106,6 @@ export function buildPreviousDayDailyQuiz(articles: HtArticle[], count = 5): {
   };
 }
 
-// Deterministic hash so the daily benchmark cohort stays stable across refreshes
-function seededNumber(seedStr: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < seedStr.length; i++) {
-    h ^= seedStr.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return Math.abs(h);
-}
-
-const BENCHMARK_PROFILES = [
-  { name: 'Aarav Kulkarni', state: 'Maharashtra' },
-  { name: 'Ananya Sharma', state: 'Delhi' },
-  { name: 'Rohan Deshmukh', state: 'Maharashtra' },
-  { name: 'Priya Nair', state: 'Kerala' },
-  { name: 'Siddharth Verma', state: 'Uttar Pradesh' },
-  { name: 'Meera Iyer', state: 'Tamil Nadu' },
-  { name: 'Vikram Singh', state: 'Rajasthan' },
-  { name: 'Kavya Reddy', state: 'Telangana' },
-  { name: 'Arjun Mukherjee', state: 'West Bengal' },
-  { name: 'Neha Choudhary', state: 'Bihar' },
-  { name: 'Aditya Joshi', state: 'Uttarakhand' },
-  { name: 'Sneha Patnaik', state: 'Odisha' },
-  { name: 'Harshvardhan Rao', state: 'Karnataka' },
-  { name: 'Ishita Banerjee', state: 'West Bengal' },
-  { name: 'Karan Malhotra', state: 'Punjab' },
-  { name: 'Divya Tiwari', state: 'Madhya Pradesh' },
-  { name: 'Nikhil Gupta', state: 'Uttar Pradesh' },
-  { name: 'Pooja Kumari', state: 'Jharkhand' },
-];
-
 export interface GlobalLeaderboardSnapshot {
   entries: LeaderboardEntry[];
   userEntry: LeaderboardEntry | null;
@@ -128,81 +113,52 @@ export interface GlobalLeaderboardSnapshot {
   averageScore: number;
   averagePct: number;
   percentile: number;
-  isLiveBackend: boolean;
+  storage: LeaderboardStorageKind;
+  syncedAt: string | null;
 }
 
-export function buildBenchmarkCohort(
-  dateKey: string,
-  totalQuestions: number
-): Omit<LeaderboardEntry, 'rank'>[] {
-  const safeTotal = Math.max(1, totalQuestions);
-  return BENCHMARK_PROFILES.map((p, idx) => {
-    const h = seededNumber(`${dateKey}-${p.name}-${idx}`);
-    // Realistic distribution weighted toward 2..5 out of 5
-    const scoreBucket = h % 100;
-    const score =
-      scoreBucket < 16
-        ? safeTotal
-        : scoreBucket < 46
-          ? Math.max(0, safeTotal - 1)
-          : scoreBucket < 76
-            ? Math.max(0, safeTotal - 2)
-            : scoreBucket < 92
-              ? Math.max(0, safeTotal - 3)
-              : Math.max(0, safeTotal - 4);
-    const durationSec = 52 + (h % 165);
-    const streak = 1 + (h % 28);
-    return {
-      playerId: `bench-${idx}`,
-      name: p.name,
-      state: p.state,
-      score,
-      total: safeTotal,
-      accuracy: Math.round((score / safeTotal) * 100),
-      durationSec,
-      streak,
-      isBenchmark: true,
-    };
-  });
-}
-
-export function computeDailyLeaderboard(params: {
+/**
+ * Ranks strictly REAL user submissions (zero simulated/benchmark peers).
+ */
+export function computeRealLeaderboard(params: {
   dateKey: string;
-  totalQuestions: number;
+  scope: LeaderboardScope;
   profile: AspirantProfile;
   userResult: DailyQuizResult | null;
   userStreak: number;
   serverEntries: Omit<LeaderboardEntry, 'rank'>[];
-  isLiveBackend: boolean;
+  storage: LeaderboardStorageKind;
+  syncedAt: string | null;
 }): GlobalLeaderboardSnapshot {
   const {
     dateKey,
-    totalQuestions,
+    scope,
     profile,
     userResult,
     userStreak,
     serverEntries,
-    isLiveBackend,
+    storage,
+    syncedAt,
   } = params;
 
   const byPlayer = new Map<string, Omit<LeaderboardEntry, 'rank'>>();
 
-  // Start with deterministic peer benchmark cohort
-  for (const b of buildBenchmarkCohort(dateKey, totalQuestions)) {
-    byPlayer.set(b.playerId, b);
-  }
-
-  // Merge real submitted server entries
   for (const s of serverEntries) {
-    if (s.playerId === profile.playerId) continue;
-    byPlayer.set(s.playerId, { ...s, isBenchmark: false });
+    byPlayer.set(s.playerId, {
+      ...s,
+      isCurrentUser: s.playerId === profile.playerId,
+    });
   }
 
-  // Add current user if they completed today's quiz
-  if (userResult && userResult.dateKey === dateKey) {
+  // Ensure current user's real completed quiz appears immediately even before remote sync finishes
+  if (
+    userResult &&
+    userResult.dateKey === dateKey &&
+    (scope === 'today' || !byPlayer.has(profile.playerId))
+  ) {
     byPlayer.set(profile.playerId, {
       playerId: profile.playerId,
-      name: profile.name || 'You',
+      name: profile.name || 'UPSC Aspirant',
       state: profile.state || 'India',
       score: userResult.score,
       total: userResult.total,
@@ -210,7 +166,6 @@ export function computeDailyLeaderboard(params: {
       durationSec: Math.max(1, userResult.durationSec),
       streak: Math.max(1, userStreak),
       isCurrentUser: true,
-      isBenchmark: false,
     });
   }
 
@@ -228,7 +183,6 @@ export function computeDailyLeaderboard(params: {
   }));
 
   const userEntry = entries.find((e) => e.isCurrentUser) ?? null;
-
   const totalAspirants = entries.length;
   const averageScore =
     totalAspirants > 0
@@ -249,7 +203,7 @@ export function computeDailyLeaderboard(params: {
     ? Math.max(
         1,
         Math.min(
-          99,
+          100,
           Math.round(((totalAspirants - userEntry.rank + 1) / totalAspirants) * 100)
         )
       )
@@ -262,32 +216,59 @@ export function computeDailyLeaderboard(params: {
     averageScore,
     averagePct,
     percentile,
-    isLiveBackend,
+    storage,
+    syncedAt,
   };
 }
 
 export async function fetchRemoteLeaderboard(
   dateKey: string,
+  scope: LeaderboardScope = 'today',
   proxyBaseUrl?: string
-): Promise<{ entries: Omit<LeaderboardEntry, 'rank'>[]; ok: boolean }> {
+): Promise<RemoteLeaderboardResponse> {
   const base = (proxyBaseUrl ?? getDefaultProxyBaseUrl()).trim().replace(/\/$/, '');
   if (!base && Platform.OS !== 'web') {
-    return { entries: [], ok: false };
+    return {
+      ok: false,
+      entries: [],
+      storage: 'offline',
+      syncedAt: null,
+      error: 'No backend URL configured on native device.',
+    };
   }
   try {
     const res = await fetch(
-      `${base}/api/leaderboard?date=${encodeURIComponent(dateKey)}`
+      `${base}/api/leaderboard?date=${encodeURIComponent(dateKey)}&scope=${encodeURIComponent(scope)}`,
+      { cache: 'no-store' }
     );
-    if (!res.ok) return { entries: [], ok: false };
+    if (!res.ok) {
+      return {
+        ok: false,
+        entries: [],
+        storage: 'offline',
+        syncedAt: null,
+        error: `HTTP ${res.status}`,
+      };
+    }
     const json = (await res.json()) as {
       entries?: Omit<LeaderboardEntry, 'rank'>[];
+      storage?: LeaderboardStorageKind;
+      syncedAt?: string;
     };
     return {
-      entries: Array.isArray(json.entries) ? json.entries : [],
       ok: true,
+      entries: Array.isArray(json.entries) ? json.entries : [],
+      storage: json.storage ?? 'memory-ephemeral',
+      syncedAt: json.syncedAt ?? new Date().toISOString(),
     };
   } catch {
-    return { entries: [], ok: false };
+    return {
+      ok: false,
+      entries: [],
+      storage: 'offline',
+      syncedAt: null,
+      error: 'Could not reach /api/leaderboard',
+    };
   }
 }
 
@@ -297,12 +278,17 @@ export async function submitRemoteLeaderboardScore(params: {
   result: DailyQuizResult;
   streak: number;
   proxyBaseUrl?: string;
-}): Promise<{ entries: Omit<LeaderboardEntry, 'rank'>[]; ok: boolean }> {
+}): Promise<RemoteLeaderboardResponse> {
   const base = (params.proxyBaseUrl ?? getDefaultProxyBaseUrl())
     .trim()
     .replace(/\/$/, '');
   if (!base && Platform.OS !== 'web') {
-    return { entries: [], ok: false };
+    return {
+      ok: false,
+      entries: [],
+      storage: 'offline',
+      syncedAt: null,
+    };
   }
   try {
     const res = await fetch(`${base}/api/leaderboard`, {
@@ -319,16 +305,32 @@ export async function submitRemoteLeaderboardScore(params: {
         streak: params.streak,
       }),
     });
-    if (!res.ok) return { entries: [], ok: false };
+    if (!res.ok) {
+      return {
+        ok: false,
+        entries: [],
+        storage: 'offline',
+        syncedAt: null,
+        error: `HTTP ${res.status}`,
+      };
+    }
     const json = (await res.json()) as {
       entries?: Omit<LeaderboardEntry, 'rank'>[];
+      storage?: LeaderboardStorageKind;
+      syncedAt?: string;
     };
     return {
-      entries: Array.isArray(json.entries) ? json.entries : [],
       ok: true,
+      entries: Array.isArray(json.entries) ? json.entries : [],
+      storage: json.storage ?? 'memory-ephemeral',
+      syncedAt: json.syncedAt ?? new Date().toISOString(),
     };
   } catch {
-    return { entries: [], ok: false };
+    return {
+      ok: false,
+      entries: [],
+      storage: 'offline',
+      syncedAt: null,
+    };
   }
 }
-

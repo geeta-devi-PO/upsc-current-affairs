@@ -4,6 +4,7 @@ import {
   Pressable,
   SafeAreaView,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -19,9 +20,12 @@ import type {
 } from '../types';
 import {
   buildPreviousDayDailyQuiz,
-  computeDailyLeaderboard,
+  computeRealLeaderboard,
   fetchRemoteLeaderboard,
   submitRemoteLeaderboardScore,
+  type GlobalLeaderboardSnapshot,
+  type LeaderboardScope,
+  type LeaderboardStorageKind,
 } from '../services/dailyQuiz';
 import { COLORS, createButtonShadow, PILLAR_THEMES } from '../theme';
 import { DifficultyBadge, GsBadge, PyqBadge } from './PillBadges';
@@ -37,6 +41,7 @@ interface DailyQuizLandingProps {
   onUpdateProfile: (next: AspirantProfile) => Promise<void>;
   onToggleBookmarkQuestion: (q: QuizQuestion) => void;
   onCompleteDailyQuiz: (result: DailyQuizResult) => Promise<void>;
+  onLeaderboardSnapshot?: (snapshot: GlobalLeaderboardSnapshot) => void;
   onEnterStudio: () => void;
 }
 
@@ -63,6 +68,7 @@ export default function DailyQuizLanding({
   onUpdateProfile,
   onToggleBookmarkQuestion,
   onCompleteDailyQuiz,
+  onLeaderboardSnapshot,
   onEnterStudio,
 }: DailyQuizLandingProps) {
   const { width } = useWindowDimensions();
@@ -86,15 +92,19 @@ export default function DailyQuizLanding({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [showReview, setShowReview] = useState(false);
   const [boardFilter, setBoardFilter] = useState<'top10' | 'all'>('top10');
+  const [boardScope, setBoardScope] = useState<LeaderboardScope>('today');
+  const [refreshingBoard, setRefreshingBoard] = useState(false);
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
 
   // Editable aspirant profile
   const [editingProfile, setEditingProfile] = useState(false);
   const [nameInput, setNameInput] = useState(profile.name);
   const [stateInput, setStateInput] = useState(profile.state);
 
-  // Remote leaderboard sync
+  // Real remote leaderboard state
   const [serverEntries, setServerEntries] = useState<Omit<LeaderboardEntry, 'rank'>[]>([]);
-  const [isLiveBackend, setIsLiveBackend] = useState(false);
+  const [storageKind, setStorageKind] = useState<LeaderboardStorageKind>('offline');
+  const [syncedAt, setSyncedAt] = useState<string | null>(null);
 
   useEffect(() => {
     setNameInput(profile.name);
@@ -108,22 +118,32 @@ export default function DailyQuizLanding({
     }
   }, [existingResult, activeResult]);
 
+  async function refreshLeaderboard(scopeOverride?: LeaderboardScope) {
+    const scopeToFetch = scopeOverride ?? boardScope;
+    setRefreshingBoard(true);
+    const resp = await fetchRemoteLeaderboard(
+      builtQuiz.todayKey,
+      scopeToFetch,
+      proxyUrl || undefined
+    );
+    setRefreshingBoard(false);
+    if (resp.ok) {
+      setServerEntries(resp.entries);
+      setStorageKind(resp.storage);
+      setSyncedAt(resp.syncedAt);
+    } else {
+      setStorageKind('offline');
+    }
+  }
+
   useEffect(() => {
-    let mounted = true;
-    (async () => {
-      const resp = await fetchRemoteLeaderboard(
-        builtQuiz.todayKey,
-        proxyUrl || undefined
-      );
-      if (mounted && resp.ok) {
-        setServerEntries(resp.entries);
-        setIsLiveBackend(true);
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, [builtQuiz.todayKey, proxyUrl]);
+    void refreshLeaderboard(boardScope);
+    const intervalId = setInterval(() => {
+      void refreshLeaderboard(boardScope);
+    }, 15000);
+    return () => clearInterval(intervalId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [builtQuiz.todayKey, boardScope, proxyUrl]);
 
   useEffect(() => {
     if (phase !== 'quiz') return;
@@ -131,31 +151,35 @@ export default function DailyQuizLanding({
     return () => clearInterval(id);
   }, [phase]);
 
-  const quizQuestions = activeResult?.questions?.length
-    ? activeResult.questions
-    : builtQuiz.questions;
-
   const leaderboard = useMemo(
     () =>
-      computeDailyLeaderboard({
+      computeRealLeaderboard({
         dateKey: builtQuiz.todayKey,
-        totalQuestions: Math.max(1, quizQuestions.length),
+        scope: boardScope,
         profile,
         userResult: activeResult,
         userStreak: streakDays + (activeResult ? 1 : 0),
         serverEntries,
-        isLiveBackend,
+        storage: storageKind,
+        syncedAt,
       }),
     [
       builtQuiz.todayKey,
-      quizQuestions.length,
+      boardScope,
       profile,
       activeResult,
       streakDays,
       serverEntries,
-      isLiveBackend,
+      storageKind,
+      syncedAt,
     ]
   );
+
+  useEffect(() => {
+    if (onLeaderboardSnapshot) {
+      onLeaderboardSnapshot(leaderboard);
+    }
+  }, [leaderboard, onLeaderboardSnapshot]);
 
   const visibleBoardEntries = useMemo(() => {
     if (boardFilter === 'all') return leaderboard.entries;
@@ -189,9 +213,28 @@ export default function DailyQuizLanding({
       });
       if (resp.ok) {
         setServerEntries(resp.entries);
-        setIsLiveBackend(true);
+        setStorageKind(resp.storage);
+        setSyncedAt(resp.syncedAt);
       }
     }
+  }
+
+  async function handleShareQuiz() {
+    const rankStr = leaderboard.userEntry
+      ? `Rank #${leaderboard.userEntry.rank}/${leaderboard.totalAspirants} (${leaderboard.userEntry.accuracy}%)`
+      : 'Take today’s challenge';
+    const url =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? window.location.href
+        : 'https://www.hindustantimes.com/';
+    const message = `I just took the UPSC Daily Current Affairs Quiz (${builtQuiz.prevLabel}) — ${rankStr}! Compete live on the Global Leaderboard: ${url}`;
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(message);
+      setShareNotice('Challenge link copied — share with fellow aspirants to compete live!');
+      setTimeout(() => setShareNotice(null), 3000);
+      return;
+    }
+    await Share.share({ message, title: 'UPSC Daily Quiz Global Challenge' });
   }
 
   async function handleSubmitQuiz() {
@@ -229,7 +272,9 @@ export default function DailyQuizLanding({
     });
     if (resp.ok) {
       setServerEntries(resp.entries);
-      setIsLiveBackend(true);
+      setStorageKind(resp.storage);
+      setSyncedAt(resp.syncedAt);
+      setBoardScope('today');
     }
   }
 
@@ -243,28 +288,42 @@ export default function DailyQuizLanding({
 
   function renderLeaderboardCard(expandedMode: boolean) {
     const rows = expandedMode ? visibleBoardEntries : leaderboard.entries.slice(0, 6);
+    const isPersistentLive =
+      storageKind === 'upstash-redis' || storageKind === 'local-disk';
+    const statusLabel =
+      storageKind === 'upstash-redis'
+        ? '● Live Cloud DB'
+        : storageKind === 'local-disk'
+          ? '● Live Local DB'
+          : storageKind === 'memory-ephemeral'
+            ? '● Live (In-Memory)'
+            : 'Offline';
+    const statusPalette = isPersistentLive
+      ? { bg: COLORS.accentSoft, border: COLORS.accentBorder, text: COLORS.accentText }
+      : storageKind === 'memory-ephemeral'
+        ? { bg: COLORS.amberSoft, border: COLORS.amberBorder, text: COLORS.amberText }
+        : { bg: COLORS.redSoft, border: COLORS.redBorder, text: COLORS.redText };
+
     return (
       <View style={styles.boardCard}>
         <View style={styles.boardHeader}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.boardEyebrow}>GLOBAL DASHBOARD</Text>
-            <Text style={styles.boardTitle}>Today’s Leaderboard</Text>
+            <Text style={styles.boardEyebrow}>REAL GLOBAL DASHBOARD</Text>
+            <Text style={styles.boardTitle}>
+              {boardScope === 'today' ? 'Today’s Live Ranking' : 'All-Time Live Ranking'}
+            </Text>
           </View>
           <View
             style={[
               styles.cohortPill,
-              isLiveBackend
-                ? { backgroundColor: COLORS.accentSoft, borderColor: COLORS.accentBorder }
-                : { backgroundColor: COLORS.indigoSoft, borderColor: COLORS.indigoBorder },
+              {
+                backgroundColor: statusPalette.bg,
+                borderColor: statusPalette.border,
+              },
             ]}
           >
-            <Text
-              style={[
-                styles.cohortPillText,
-                { color: isLiveBackend ? COLORS.accentText : COLORS.indigoText },
-              ]}
-            >
-              {isLiveBackend ? '● Live + Cohort' : 'Benchmark Cohort'}
+            <Text style={[styles.cohortPillText, { color: statusPalette.text }]}>
+              {statusLabel}
             </Text>
           </View>
         </View>
@@ -278,15 +337,49 @@ export default function DailyQuizLanding({
           </View>
           <View style={styles.boardMiniStat}>
             <Text style={styles.boardMiniNum}>{leaderboard.totalAspirants}</Text>
-            <Text style={styles.boardMiniLbl}>Aspirants</Text>
+            <Text style={styles.boardMiniLbl}>Real Users</Text>
           </View>
           <View style={styles.boardMiniStat}>
-            <Text style={styles.boardMiniNum}>{leaderboard.averagePct}%</Text>
-            <Text style={styles.boardMiniLbl}>Global Avg</Text>
+            <Text style={styles.boardMiniNum}>
+              {leaderboard.totalAspirants > 0 ? `${leaderboard.averagePct}%` : '—'}
+            </Text>
+            <Text style={styles.boardMiniLbl}>Live Avg</Text>
           </View>
         </View>
 
-        {expandedMode ? (
+        <View style={styles.boardFilterRow}>
+          <FilterChip
+            label="Today"
+            active={boardScope === 'today'}
+            accentColor={COLORS.indigo}
+            compact
+            onPress={() => setBoardScope('today')}
+          />
+          <FilterChip
+            label="All-Time"
+            active={boardScope === 'all'}
+            accentColor={COLORS.primary}
+            compact
+            onPress={() => setBoardScope('all')}
+          />
+          <EngageButton
+            label={refreshingBoard ? 'Syncing' : 'Refresh'}
+            icon="↻"
+            variant="softIndigo"
+            size="sm"
+            loading={refreshingBoard}
+            onPress={() => void refreshLeaderboard()}
+          />
+          <EngageButton
+            label="Invite"
+            icon="📤"
+            variant="softEmerald"
+            size="sm"
+            onPress={() => void handleShareQuiz()}
+          />
+        </View>
+
+        {expandedMode && leaderboard.totalAspirants > 10 ? (
           <View style={styles.boardFilterRow}>
             <FilterChip
               label="Top 10"
@@ -305,58 +398,82 @@ export default function DailyQuizLanding({
           </View>
         ) : null}
 
-        <View style={styles.boardList}>
-          {rows.map((entry) => {
-            const isMe = Boolean(entry.isCurrentUser);
-            return (
-              <View
-                key={entry.playerId}
-                style={[styles.leaderRow, isMe && styles.leaderRowMe]}
-              >
-                <View style={styles.rankCol}>
-                  <Text
-                    style={[
-                      styles.rankText,
-                      entry.rank <= 3 && { fontSize: 16 },
-                      isMe && { color: COLORS.indigoText },
-                    ]}
-                  >
-                    {rankBadge(entry.rank)}
-                  </Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <View style={styles.nameLine}>
+        {shareNotice ? (
+          <Text style={styles.shareBanner}>{shareNotice}</Text>
+        ) : null}
+
+        {rows.length === 0 ? (
+          <View style={styles.emptyBoard}>
+            <Text style={styles.emptyBoardTitle}>No real submissions yet today</Text>
+            <Text style={styles.emptyBoardSub}>
+              Complete the 5-question Daily Quiz to claim Rank #1 on the live global board!
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.boardList}>
+            {rows.map((entry) => {
+              const isMe = Boolean(entry.isCurrentUser);
+              return (
+                <View
+                  key={entry.playerId}
+                  style={[styles.leaderRow, isMe && styles.leaderRowMe]}
+                >
+                  <View style={styles.rankCol}>
                     <Text
-                      style={[styles.leaderName, isMe && { color: COLORS.indigoText }]}
-                      numberOfLines={1}
+                      style={[
+                        styles.rankText,
+                        entry.rank <= 3 && { fontSize: 16 },
+                        isMe && { color: COLORS.indigoText },
+                      ]}
                     >
-                      {entry.name}
+                      {rankBadge(entry.rank)}
                     </Text>
-                    {isMe ? (
-                      <View style={styles.youBadge}>
-                        <Text style={styles.youBadgeText}>YOU</Text>
-                      </View>
-                    ) : null}
                   </View>
-                  <Text style={styles.leaderMeta}>
-                    {entry.state} · {formatClock(entry.durationSec)} · 🔥 {entry.streak}d
-                  </Text>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.nameLine}>
+                      <Text
+                        style={[styles.leaderName, isMe && { color: COLORS.indigoText }]}
+                        numberOfLines={1}
+                      >
+                        {entry.name}
+                      </Text>
+                      {isMe ? (
+                        <View style={styles.youBadge}>
+                          <Text style={styles.youBadgeText}>YOU</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.leaderMeta}>
+                      {entry.state} · {formatClock(entry.durationSec)} · 🔥 {entry.streak}d
+                      {entry.daysPlayed && entry.daysPlayed > 1
+                        ? ` · ${entry.daysPlayed} days`
+                        : ''}
+                    </Text>
+                  </View>
+                  <View style={styles.scoreCol}>
+                    <Text style={[styles.leaderScore, isMe && { color: COLORS.indigoText }]}>
+                      {entry.score}/{entry.total}
+                    </Text>
+                    <Text style={styles.leaderPct}>{entry.accuracy}%</Text>
+                  </View>
                 </View>
-                <View style={styles.scoreCol}>
-                  <Text style={[styles.leaderScore, isMe && { color: COLORS.indigoText }]}>
-                    {entry.score}/{entry.total}
-                  </Text>
-                  <Text style={styles.leaderPct}>{entry.accuracy}%</Text>
-                </View>
-              </View>
-            );
-          })}
-        </View>
+              );
+            })}
+          </View>
+        )}
 
         <Text style={styles.boardFootnote}>
-          {isLiveBackend
-            ? 'Live submissions merged with daily benchmark peer scores for instant percentile ranking.'
-            : 'Offline mode: rank computed against today’s deterministic benchmark peer cohort. Start "npm run api" to sync live submissions.'}
+          {storageKind === 'upstash-redis'
+            ? `Real user data persisted in cloud Redis · Auto-refreshes every 15s${
+                syncedAt ? ` · Synced ${new Date(syncedAt).toLocaleTimeString('en-IN')}` : ''
+              }`
+            : storageKind === 'local-disk'
+              ? `Real user data persisted in server/data/leaderboard.json · Auto-refreshes every 15s${
+                  syncedAt ? ` · Synced ${new Date(syncedAt).toLocaleTimeString('en-IN')}` : ''
+                }`
+              : storageKind === 'memory-ephemeral'
+                ? 'Live real submissions only (no fake peers). Set UPSTASH_REDIS_REST_URL & UPSTASH_REDIS_REST_TOKEN in Vercel for permanent cross-instance storage.'
+                : 'Offline — showing your local saved score only. Start "npm run api" locally or deploy to Vercel to sync live rankings.'}
         </Text>
       </View>
     );
@@ -1014,7 +1131,26 @@ const styles = StyleSheet.create({
   },
   boardMiniNum: { fontSize: 18, fontWeight: '800', color: COLORS.ink },
   boardMiniLbl: { fontSize: 10.5, fontWeight: '600', color: COLORS.muted },
-  boardFilterRow: { flexDirection: 'row', gap: 8 },
+  boardFilterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+  shareBanner: {
+    backgroundColor: COLORS.accentSoft,
+    color: COLORS.accentText,
+    fontSize: 11.5,
+    fontWeight: '700',
+    padding: 8,
+    borderRadius: 9,
+  },
+  emptyBoard: {
+    backgroundColor: COLORS.surfaceMuted,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 18,
+    alignItems: 'center',
+    gap: 4,
+  },
+  emptyBoardTitle: { fontSize: 13.5, fontWeight: '800', color: COLORS.ink },
+  emptyBoardSub: { fontSize: 12, color: COLORS.muted, textAlign: 'center', lineHeight: 17 },
   boardList: { gap: 7 },
   leaderRow: {
     flexDirection: 'row',

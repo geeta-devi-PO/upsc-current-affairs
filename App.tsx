@@ -29,7 +29,12 @@ import { enhanceArticleWithAi, fetchAllHtFeeds } from './src/services/htNews';
 import { getSeedArticles } from './src/data/fallbackArticles';
 import { generateRevisionTest, generateTopicQuiz } from './src/services/quizGenerator';
 import { computePerformanceAnalytics, nextSpacedInterval } from './src/services/analytics';
-import { computeDailyLeaderboard, getDailyQuizDateMeta } from './src/services/dailyQuiz';
+import {
+  computeRealLeaderboard,
+  fetchRemoteLeaderboard,
+  getDailyQuizDateMeta,
+  type GlobalLeaderboardSnapshot,
+} from './src/services/dailyQuiz';
 import { DEFAULT_SYLLABUS_BY_PAPER } from './src/data/syllabusKnowledge';
 import {
   createDefaultProfile,
@@ -88,6 +93,9 @@ export default function App() {
   const [profile, setProfile] = useState<AspirantProfile>(() => createDefaultProfile());
   const [dailyResults, setDailyResults] = useState<Record<string, DailyQuizResult>>({});
   const [showDailyLanding, setShowDailyLanding] = useState(true);
+  const [liveRankSnapshot, setLiveRankSnapshot] = useState<GlobalLeaderboardSnapshot | null>(
+    null
+  );
 
   const [loading, setLoading] = useState(false);
   const [isDemoData, setIsDemoData] = useState(true);
@@ -124,17 +132,47 @@ export default function App() {
 
   const globalRankSummary = useMemo(
     () =>
-      computeDailyLeaderboard({
+      liveRankSnapshot ??
+      computeRealLeaderboard({
         dateKey: todayKey,
-        totalQuestions: todayDailyResult?.total ?? 5,
+        scope: 'today',
         profile,
         userResult: todayDailyResult,
         userStreak: analytics.streakDays,
         serverEntries: [],
-        isLiveBackend: false,
+        storage: 'offline',
+        syncedAt: null,
       }),
-    [todayKey, todayDailyResult, profile, analytics.streakDays]
+    [liveRankSnapshot, todayKey, todayDailyResult, profile, analytics.streakDays]
   );
+
+  // Keep real rank badge fresh even while browsing the main Studio
+  useEffect(() => {
+    if (showDailyLanding) return;
+    let active = true;
+    const syncHeaderRank = async () => {
+      const resp = await fetchRemoteLeaderboard(todayKey, 'today', proxyUrl || undefined);
+      if (!active || !resp.ok) return;
+      setLiveRankSnapshot(
+        computeRealLeaderboard({
+          dateKey: todayKey,
+          scope: 'today',
+          profile,
+          userResult: todayDailyResult,
+          userStreak: analytics.streakDays,
+          serverEntries: resp.entries,
+          storage: resp.storage,
+          syncedAt: resp.syncedAt,
+        })
+      );
+    };
+    void syncHeaderRank();
+    const id = setInterval(() => void syncHeaderRank(), 20000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [showDailyLanding, todayKey, proxyUrl, profile, todayDailyResult, analytics.streakDays]);
 
   const syncLiveFeeds = useCallback(
     async (overrideProxy?: string) => {
@@ -573,6 +611,7 @@ export default function App() {
         onUpdateProfile={handleUpdateProfile}
         onToggleBookmarkQuestion={toggleBookmarkQuestion}
         onCompleteDailyQuiz={handleCompleteDailyQuiz}
+        onLeaderboardSnapshot={setLiveRankSnapshot}
         onEnterStudio={() => setShowDailyLanding(false)}
       />
     );

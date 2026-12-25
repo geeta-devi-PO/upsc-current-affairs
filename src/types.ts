@@ -241,6 +241,6 @@ export interface LeaderboardEntry {
   durationSec: number;
   streak: number;
   rank: number;
+  daysPlayed?: number;
   isCurrentUser?: boolean;
-  isBenchmark?: boolean;
 }
