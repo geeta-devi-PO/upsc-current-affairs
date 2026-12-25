@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Linking,
   Pressable,
   ScrollView,
@@ -18,8 +17,9 @@ import type {
 } from '../types';
 import { MAINS_PRACTICE_BANK } from '../data/mainsBank';
 import { evaluateMainsAnswerWithAi } from '../services/htNews';
-import { COLORS } from '../theme';
+import { COLORS, GS_BADGE_STYLES, PILLAR_THEMES } from '../theme';
 import { DifficultyBadge, GsBadge } from '../components/PillBadges';
+import { EngageButton, FilterChip } from '../components/InteractiveButton';
 
 interface MainsPracticePanelProps {
   articles: HtArticle[];
@@ -248,19 +248,24 @@ export default function MainsPracticePanel({
     return (
       <View style={styles.stack}>
         <View style={styles.editorHeader}>
-          <Pressable onPress={() => setActiveId(null)} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>← All Mains Prompts</Text>
-          </Pressable>
+          <EngageButton
+            label="All Mains Prompts"
+            icon="←"
+            variant="outline"
+            size="sm"
+            onPress={() => setActiveId(null)}
+          />
           <View style={styles.timerWrap}>
             <Text style={[styles.timerText, overTime && { color: COLORS.redText }]}>
               {overTime ? `+${formatClock(elapsedSec - targetSec)} over` : `${formatClock(remainingSec)} left`}
             </Text>
-            <Pressable
+              <EngageButton
+              label={timerRunning ? 'Pause' : 'Start Timer'}
+              icon={timerRunning ? '⏸' : '▶'}
+              variant={timerRunning ? 'amber' : 'dark'}
+              size="sm"
               onPress={() => setTimerRunning((v) => !v)}
-              style={[styles.timerBtn, timerRunning && { backgroundColor: COLORS.amber }]}
-            >
-              <Text style={styles.timerBtnText}>{timerRunning ? 'Pause' : 'Start Timer'}</Text>
-            </Pressable>
+            />
           </View>
         </View>
 
@@ -309,32 +314,27 @@ export default function MainsPracticePanel({
           />
 
           <View style={styles.composerActions}>
-            <Pressable
+              <EngageButton
+              label={showFramework ? 'Hide Model Outline' : 'Show Model Outline'}
+              icon={showFramework ? '▴' : '🧭'}
+              variant="outline"
               onPress={() => setShowFramework((v) => !v)}
-              style={styles.outlineBtn}
-            >
-              <Text style={styles.outlineBtnText}>
-                {showFramework ? 'Hide Model Outline' : 'Show Model Outline'}
-              </Text>
-            </Pressable>
-            <Pressable
+            />
+            <EngageButton
+              label="AI Feedback"
+              icon="✨"
+              variant="indigo"
+              loading={aiLoading}
+              disabled={wordCount < 20}
               onPress={() => void handleAiEval()}
-              disabled={wordCount < 20 || aiLoading}
-              style={[styles.indigoBtn, wordCount < 20 && { opacity: 0.45 }]}
-            >
-              {aiLoading ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.btnWhiteText}>AI Feedback</Text>
-              )}
-            </Pressable>
-            <Pressable
-              onPress={() => void handleSaveSubmission()}
+            />
+            <EngageButton
+              label="Save Answer & Score"
+              icon="✓"
+              variant="emerald"
               disabled={wordCount === 0}
-              style={[styles.accentBtn, wordCount === 0 && { opacity: 0.45 }]}
-            >
-              <Text style={styles.btnWhiteText}>Save Answer &amp; Score</Text>
-            </Pressable>
+              onPress={() => void handleSaveSubmission()}
+            />
           </View>
 
           {aiError ? <Text style={styles.warnText}>{aiError}</Text> : null}
@@ -437,15 +437,16 @@ export default function MainsPracticePanel({
         contentContainerStyle={styles.chipsRow}
       >
         {(['All', 'GS-I', 'GS-II', 'GS-III', 'GS-IV'] as const).map((p) => (
-          <Pressable
+            <FilterChip
             key={p}
+            label={p === 'All' ? 'All Papers' : p}
+            active={paperFilter === p}
+            dotColor={p === 'All' ? undefined : GS_BADGE_STYLES[p].bar}
+            accentColor={
+              p === 'All' ? PILLAR_THEMES.practice.color : GS_BADGE_STYLES[p].bar
+            }
             onPress={() => setPaperFilter(p)}
-            style={[styles.chip, paperFilter === p && styles.chipActive]}
-          >
-            <Text style={[styles.chipText, paperFilter === p && styles.chipTextActive]}>
-              {p === 'All' ? 'All Papers' : p}
-            </Text>
-          </Pressable>
+          />
         ))}
       </ScrollView>
 
@@ -472,11 +473,13 @@ export default function MainsPracticePanel({
             {q.pyqTrend ? <Text style={styles.trendText}>{q.pyqTrend}</Text> : null}
             <View style={styles.listFooter}>
               <Text style={styles.topicTag}>{q.topicLabel}</Text>
-              <Pressable onPress={() => openQuestion(q.id)} style={styles.writeBtn}>
-                <Text style={styles.btnWhiteText}>
-                  {hasDraft ? 'Resume Answer →' : 'Write Answer →'}
-                </Text>
-              </Pressable>
+              <EngageButton
+                label={hasDraft ? 'Resume Answer →' : 'Write Answer →'}
+                icon="✍"
+                variant={hasDraft ? 'amber' : 'indigo'}
+                size="sm"
+                onPress={() => openQuestion(q.id)}
+              />
             </View>
           </View>
         );

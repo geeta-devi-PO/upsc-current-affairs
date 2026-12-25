@@ -56,12 +56,12 @@ import PracticeScreen from './src/screens/PracticeScreen';
 import ImproveScreen from './src/screens/ImproveScreen';
 import ArticleModal from './src/components/ArticleModal';
 import SettingsModal from './src/components/SettingsModal';
-import { COLORS } from './src/theme';
+import { COLORS, createButtonShadow, PILLAR_THEMES } from './src/theme';
 
-const PILLARS: { id: AppPillar; title: string; subtitle: string }[] = [
-  { id: 'understand', title: '1 · Understand', subtitle: 'Affairs & Syllabus' },
-  { id: 'practice', title: '2 · Practice', subtitle: 'MCQs, PYQ & Mains' },
-  { id: 'improve', title: '3 · Improve', subtitle: 'Analytics & Revision' },
+const PILLARS: { id: AppPillar; title: string; subtitle: string; step: string }[] = [
+  { id: 'understand', title: 'Understand', subtitle: 'Affairs & Syllabus', step: 'PILLAR 1' },
+  { id: 'practice', title: 'Practice', subtitle: 'MCQs, PYQ & Mains', step: 'PILLAR 2' },
+  { id: 'improve', title: 'Improve', subtitle: 'Analytics & Revision', step: 'PILLAR 3' },
 ];
 
 export default function App() {
@@ -122,8 +122,7 @@ export default function App() {
           await saveCachedArticles(fetched);
           const upscCount = fetched.filter((a) => a.isUpscRelevant).length;
           setStatusMessage(
-            `Synced ${fetched.length} Hindustan Times stories (${upscCount} UPSC-relevant)${
-              failedFeeds.length ? ` · Skipped: ${failedFeeds.join(', ')}` : ''
+            `Synced ${fetched.length} Hindustan Times stories (${upscCount} UPSC-relevant)${failedFeeds.length ? ` · Skipped: ${failedFeeds.join(', ')}` : ''
             }`
           );
         } else {
@@ -317,11 +316,11 @@ export default function App() {
       const next = prev.map((r) =>
         r.id === reminderId
           ? {
-              ...r,
-              dueAt: new Date(
-                Math.max(Date.now(), Date.parse(r.dueAt)) + days * 86400000
-              ).toISOString(),
-            }
+            ...r,
+            dueAt: new Date(
+              Math.max(Date.now(), Date.parse(r.dueAt)) + days * 86400000
+            ).toISOString(),
+          }
           : r
       );
       void saveReminders(next);
@@ -529,18 +528,64 @@ export default function App() {
         <View style={styles.pillarRow}>
           {PILLARS.map((p) => {
             const active = pillar === p.id;
+            const theme = PILLAR_THEMES[p.id];
             return (
               <Pressable
                 key={p.id}
                 onPress={() => setPillar(p.id)}
-                style={[styles.pillarBtn, active && styles.pillarBtnActive]}
+                style={({ pressed }) => [
+                  styles.pillarBtn,
+                  active && {
+                    backgroundColor: theme.color,
+                    borderColor: theme.lightBorder,
+                    borderTopColor: 'rgba(255,255,255,0.42)',
+                    ...createButtonShadow(theme.glow, 'glow'),
+                  },
+                  {
+                    transform: [{ scale: pressed ? 0.97 : 1 }],
+                    opacity: pressed ? 0.94 : 1,
+                  },
+                  Platform.OS === 'web' && ({ cursor: 'pointer', transition: 'all 160ms ease' } as object),
+                ]}
               >
-                <Text style={[styles.pillarTitle, active && styles.pillarTitleActive]}>
-                  {p.title}
-                </Text>
-                <Text style={[styles.pillarSub, active && styles.pillarSubActive]}>
-                  {p.subtitle}
-                </Text>
+                <View style={styles.pillarInner}>
+                  <View
+                    style={[
+                      styles.pillarIconBox,
+                      active
+                        ? { backgroundColor: 'rgba(255,255,255,0.22)' }
+                        : { backgroundColor: 'rgba(255,255,255,0.08)' },
+                    ]}
+                  >
+                    <Text style={styles.pillarIcon}>{theme.icon}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[
+                        styles.pillarStep,
+                        active && { color: 'rgba(255,255,255,0.88)' },
+                      ]}
+                    >
+                      {p.step}
+                    </Text>
+                    <Text
+                      style={[styles.pillarTitle, active && styles.pillarTitleActive]}
+                      numberOfLines={1}
+                    >
+                      {p.title}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.pillarSub,
+                        active && { color: theme.softText },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {p.subtitle}
+                    </Text>
+                  </View>
+                </View>
+                {active ? <View style={styles.pillarActiveBar} /> : null}
               </Pressable>
             );
           })}
@@ -699,19 +744,40 @@ const styles = StyleSheet.create({
   pillarBtn: {
     flex: 1,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
     backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
   },
-  pillarBtnActive: {
-    backgroundColor: COLORS.accent,
-    borderColor: '#34D399',
-  },
-  pillarTitle: { color: '#E2E8F0', fontSize: 12.5, fontWeight: '800' },
-  pillarTitleActive: { color: '#FFFFFF' },
-  pillarSub: { color: '#94A3B8', fontSize: 10.5, fontWeight: '500', marginTop: 1 },
-  pillarSubActive: { color: '#ECFDF5' },
-  main: { flex: 1, backgroundColor: COLORS.bg },
-});
+    pillarInner: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    pillarIconBox: {
+      width: 34,
+      height: 34,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pillarIcon: { fontSize: 16 },
+    pillarStep: {
+      color: '#94A3B8',
+      fontSize: 9.5,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+    },
+    pillarTitle: { color: '#F1F5F9', fontSize: 13.5, fontWeight: '800', marginTop: 1 },
+    pillarTitleActive: { color: '#FFFFFF' },
+    pillarSub: { color: '#94A3B8', fontSize: 10.5, fontWeight: '500', marginTop: 1 },
+    pillarActiveBar: {
+      position: 'absolute',
+      bottom: 0,
+      left: 14,
+      right: 14,
+      height: 3,
+      borderTopLeftRadius: 3,
+      borderTopRightRadius: 3,
+      backgroundColor: 'rgba(255,255,255,0.75)',
+    },
+    main: { flex: 1, backgroundColor: COLORS.bg },
+  });

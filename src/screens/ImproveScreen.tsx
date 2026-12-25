@@ -23,8 +23,13 @@ import type {
 } from '../types';
 import { computePerformanceAnalytics } from '../services/analytics';
 import { generateRevisionTest } from '../services/quizGenerator';
-import { COLORS, GS_BADGE_STYLES } from '../theme';
+import { COLORS, GS_BADGE_STYLES, PILLAR_THEMES } from '../theme';
 import { DifficultyBadge, GsBadge, MasteryBadge, PyqBadge } from '../components/PillBadges';
+import {
+  EngageButton,
+  FilterChip,
+  SegmentedTabs,
+} from '../components/InteractiveButton';
 
 interface ImproveScreenProps {
   articles: HtArticle[];
@@ -160,50 +165,40 @@ export default function ImproveScreen({
           </Text>
         </View>
         <View style={styles.heroActions}>
-          <Pressable
+            <EngageButton
+            label="Auto Revision Test"
+            icon="⚡"
+            variant="emerald"
+            size="md"
             onPress={() => onLaunchRevisionTest('smart', 10)}
-            style={styles.heroPrimaryBtn}
-          >
-            <Text style={styles.heroPrimaryText}>⚡ Auto Revision Test</Text>
-          </Pressable>
-          <Pressable onPress={onOpenSettings} style={styles.heroGhostBtn}>
-            <Text style={styles.heroGhostText}>⚙ Settings</Text>
-          </Pressable>
+          />
+          <EngageButton
+            label="Settings"
+            icon="⚙"
+            variant="ghostLight"
+            size="md"
+            onPress={onOpenSettings}
+          />
         </View>
       </View>
 
       {/* Sub Tabs */}
-      <View style={styles.subTabs}>
-        {(
-          [
-            { id: 'dashboard', label: 'Dashboard' },
-            {
-              id: 'weak',
-              label: `Weak Topics (${analytics.weakTopics.length})`,
-            },
-            {
-              id: 'reminders',
-              label: `Reminders (${dueReminders.length} due)`,
-            },
-            {
-              id: 'bookmarks',
-              label: `Bookmarks (${bookmarkedQuestions.length + bookmarkedArticles.length})`,
-            },
-          ] as const
-        ).map((item) => (
-          <Pressable
-            key={item.id}
-            onPress={() => setSubTab(item.id)}
-            style={[styles.subTab, subTab === item.id && styles.subTabActive]}
-          >
-            <Text
-              style={[styles.subTabText, subTab === item.id && styles.subTabTextActive]}
-            >
-              {item.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <SegmentedTabs
+        items={[
+          { id: 'dashboard', label: 'Dashboard', icon: '📊' },
+          { id: 'weak', label: 'Weak Topics', icon: '🎯', badge: analytics.weakTopics.length },
+          { id: 'reminders', label: 'Reminders', icon: '⏰', badge: dueReminders.length },
+          {
+            id: 'bookmarks',
+            label: 'Bookmarks',
+            icon: '🔖',
+            badge: bookmarkedQuestions.length + bookmarkedArticles.length,
+          },
+        ]}
+        activeId={subTab}
+        accentColor={PILLAR_THEMES.improve.color}
+        onSelect={setSubTab}
+      />
 
       {/* SUB-VIEW 1: DASHBOARD + AUTO REVISION TEST */}
       {subTab === 'dashboard' && (
@@ -281,26 +276,36 @@ export default function ImproveScreen({
             <View style={styles.chipsWrap}>
               {(
                 [
-                  { id: 'smart', label: 'Smart Mix (Recommended)' },
-                  { id: 'mistakes', label: `Mistakes (${analytics.unresolvedMistakes})` },
-                  { id: 'weak', label: `Weak Topics (${analytics.weakTopics.length})` },
-                  { id: 'bookmarked', label: `Bookmarked (${bookmarkedQuestions.length})` },
+                  { id: 'smart', label: 'Smart Mix', icon: '✨' },
+                  {
+                    id: 'mistakes',
+                    label: 'Mistakes',
+                    icon: '❗',
+                    count: analytics.unresolvedMistakes,
+                  },
+                  {
+                    id: 'weak',
+                    label: 'Weak Topics',
+                    icon: '🎯',
+                    count: analytics.weakTopics.length,
+                  },
+                  {
+                    id: 'bookmarked',
+                    label: 'Bookmarked',
+                    icon: '★',
+                    count: bookmarkedQuestions.length,
+                  },
                 ] as const
               ).map((opt) => (
-                <Pressable
+                  <FilterChip
                   key={opt.id}
+                  label={opt.label}
+                  icon={opt.icon}
+                  badgeCount={'count' in opt ? opt.count : undefined}
+                  active={preset === opt.id}
+                  accentColor={COLORS.indigo}
                   onPress={() => setPreset(opt.id)}
-                  style={[styles.presetChip, preset === opt.id && styles.presetChipActive]}
-                >
-                  <Text
-                    style={[
-                      styles.presetText,
-                      preset === opt.id && { color: '#FFFFFF' },
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
+                />
               ))}
             </View>
 
@@ -316,18 +321,15 @@ export default function ImproveScreen({
               </Text>
             </View>
 
-            <Pressable
-              onPress={() => onLaunchRevisionTest(preset, 10)}
+              <EngageButton
+              label="Start Auto-Generated Revision Test →"
+              icon="⚡"
+              variant="indigo"
+              size="lg"
               disabled={previewRevision.questions.length === 0}
-              style={[
-                styles.launchBtn,
-                previewRevision.questions.length === 0 && { opacity: 0.45 },
-              ]}
-            >
-              <Text style={styles.launchBtnText}>
-                Start Auto-Generated Revision Test →
-              </Text>
-            </Pressable>
+              onPress={() => onLaunchRevisionTest(preset, 10)}
+            style={{ alignSelf: 'flex-start' }}
+            />
           </View>
 
           {/* Breakdown Charts */}
@@ -464,12 +466,12 @@ export default function ImproveScreen({
               <Text style={styles.muted}>
                 Answer a few MCQs in Pillar 2 (Practice). This engine automatically detects weak syllabus areas and prescribes static reading + targeted drills.
               </Text>
-              <Pressable
+                <EngageButton
+                label="Take 5-Question Diagnostic →"
+                icon="🚀"
+                variant="emerald"
                 onPress={() => onLaunchRevisionTest('smart', 5)}
-                style={styles.launchBtn}
-              >
-                <Text style={styles.launchBtnText}>Take 5-Question Diagnostic →</Text>
-              </Pressable>
+              />
             </View>
           ) : (
             analytics.topicMastery.map((topic) => (
@@ -510,16 +512,18 @@ export default function ImproveScreen({
                   <Text style={styles.staticAdviceTxt}>{topic.recommendedStatic}</Text>
                 </View>
 
-                <Pressable
-                  onPress={() => onPracticeTopic(topic.topicKey, topic.topicLabel)}
-                  style={styles.fixBtn}
-                >
-                  <Text style={styles.fixBtnText}>
-                    {topic.status === 'Strong'
+                  <EngageButton
+                  label={
+                    topic.status === 'Strong'
                       ? 'Reinforce Topic →'
-                      : 'Fix This Weak Topic →'}
-                  </Text>
-                </Pressable>
+                      : 'Fix This Weak Topic →'
+                  }
+                  icon={topic.status === 'Strong' ? '✨' : '🎯'}
+                  variant={topic.status === 'Strong' ? 'emerald' : 'dark'}
+                  size="sm"
+                  onPress={() => onPracticeTopic(topic.topicKey, topic.topicLabel)}
+                style={{ alignSelf: 'flex-start' }}
+                />
               </View>
             ))
           )}
@@ -544,40 +548,33 @@ export default function ImproveScreen({
             />
             <View style={styles.chipsWrap}>
               {(['GS-I', 'GS-II', 'GS-III', 'GS-IV'] as GsPaper[]).map((p) => (
-                <Pressable
+                  <FilterChip
                   key={p}
+                  label={p}
+                  compact
+                  dotColor={GS_BADGE_STYLES[p].bar}
+                  accentColor={GS_BADGE_STYLES[p].bar}
+                  active={manualPaper === p}
                   onPress={() => setManualPaper(p)}
-                  style={[styles.smallChip, manualPaper === p && styles.smallChipActive]}
-                >
-                  <Text
-                    style={[
-                      styles.smallChipText,
-                      manualPaper === p && { color: '#FFFFFF' },
-                    ]}
-                  >
-                    {p}
-                  </Text>
-                </Pressable>
+                />
               ))}
               {([1, 3, 7] as const).map((d) => (
-                <Pressable
+                  <FilterChip
                   key={d}
+                  label={`In ${d}d`}
+                  compact
+                  accentColor={COLORS.indigo}
+                  active={manualDays === d}
                   onPress={() => setManualDays(d)}
-                  style={[styles.smallChip, manualDays === d && styles.smallChipIndigo]}
-                >
-                  <Text
-                    style={[
-                      styles.smallChipText,
-                      manualDays === d && { color: '#FFFFFF' },
-                    ]}
-                  >
-                    In {d}d
-                  </Text>
-                </Pressable>
+                />
               ))}
-              <Pressable onPress={handleAddReminder} style={styles.addBtn}>
-                <Text style={styles.addBtnText}>+ Add Reminder</Text>
-              </Pressable>
+              <EngageButton
+                label="Add Reminder"
+                icon="+"
+                variant="emerald"
+                size="sm"
+                onPress={handleAddReminder}
+              />
             </View>
           </View>
 
@@ -612,24 +609,25 @@ export default function ImproveScreen({
                       <Text style={styles.activitySub}>{rem.reason}</Text>
                     </View>
                     <View style={styles.remActions}>
-                      <Pressable
+                        <EngageButton
+                        label="Revised"
+                        icon="✓"
+                        variant="softEmerald"
+                        size="sm"
                         onPress={() => onMarkReminderReviewed(rem.id)}
-                        style={styles.doneBtn}
-                      >
-                        <Text style={styles.doneBtnText}>✓ Revised</Text>
-                      </Pressable>
-                      <Pressable
+                      />
+                      <EngageButton
+                        label="+1d"
+                        variant="outline"
+                        size="sm"
                         onPress={() => onSnoozeReminder(rem.id, 1)}
-                        style={styles.snoozeBtn}
-                      >
-                        <Text style={styles.snoozeBtnText}>+1d</Text>
-                      </Pressable>
-                      <Pressable
+                      />
+                      <EngageButton
+                        label="✕"
+                        variant="dangerSoft"
+                        size="sm"
                         onPress={() => onDeleteReminder(rem.id)}
-                        style={styles.delBtn}
-                      >
-                        <Text style={styles.delBtnText}>✕</Text>
-                      </Pressable>
+                      />
                     </View>
                   </View>
                 );
@@ -671,50 +669,24 @@ export default function ImproveScreen({
       {subTab === 'bookmarks' && (
         <View style={styles.stack}>
           <View style={styles.rowBetween}>
-            <View style={styles.togglePill}>
-              <Pressable
-                onPress={() => setBookmarkView('questions')}
-                style={[
-                  styles.toggleOpt,
-                  bookmarkView === 'questions' && styles.toggleOptActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.toggleTxt,
-                    bookmarkView === 'questions' && styles.toggleTxtActive,
-                  ]}
-                >
-                  Questions ({bookmarkedQuestions.length})
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setBookmarkView('articles')}
-                style={[
-                  styles.toggleOpt,
-                  bookmarkView === 'articles' && styles.toggleOptActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.toggleTxt,
-                    bookmarkView === 'articles' && styles.toggleTxtActive,
-                  ]}
-                >
-                  Articles ({bookmarkedArticles.length})
-                </Text>
-              </Pressable>
-            </View>
+            <SegmentedTabs
+              items={[
+                { id: 'questions', label: 'Questions', icon: '❓', badge: bookmarkedQuestions.length },
+                { id: 'articles', label: 'Articles', icon: '📰', badge: bookmarkedArticles.length },
+              ]}
+              activeId={bookmarkView}
+              accentColor={PILLAR_THEMES.improve.color}
+              onSelect={setBookmarkView}
+            />
 
             {bookmarkView === 'questions' && bookmarkedQuestions.length > 0 && (
-              <Pressable
+                <EngageButton
+                label={`Practice Saved (${bookmarkedQuestions.length}) →`}
+                icon="🎯"
+                variant="emerald"
+                size="sm"
                 onPress={() => onLaunchRevisionTest('bookmarked', 15)}
-                style={styles.practiceBmBtn}
-              >
-                <Text style={styles.launchBtnText}>
-                  Practice Saved ({bookmarkedQuestions.length}) →
-                </Text>
-              </Pressable>
+              />
             )}
           </View>
 
@@ -738,12 +710,12 @@ export default function ImproveScreen({
                         <DifficultyBadge level={q.difficulty} />
                         {q.isPyqLinked ? <PyqBadge /> : null}
                       </View>
-                      <Pressable
+                        <EngageButton
+                        label="Remove"
+                        variant="dangerSoft"
+                        size="sm"
                         onPress={() => onToggleBookmarkQuestion(q)}
-                        style={styles.removeBtn}
-                      >
-                        <Text style={styles.removeText}>Remove</Text>
-                      </Pressable>
+                      />
                     </View>
                     <Text style={styles.topicTitle}>{q.prompt}</Text>
                     {q.statements?.map((st, idx) => (
@@ -758,14 +730,18 @@ export default function ImproveScreen({
                       placeholderTextColor="#94A3B8"
                       style={styles.noteInput}
                     />
-                    <Pressable
+                      <EngageButton
+                      label={
+                        expanded
+                          ? 'Hide Explanations'
+                          : 'Show Correct Answer & All Option Explanations'
+                      }
+                      icon={expanded ? '▴' : '💡'}
+                      variant={expanded ? 'outline' : 'softIndigo'}
+                      size="sm"
                       onPress={() => setExpandedQId(expanded ? null : q.id)}
-                      style={styles.revealBtn}
-                    >
-                      <Text style={styles.revealText}>
-                        {expanded ? 'Hide Explanations' : 'Show Correct Answer & All Option Explanations'}
-                      </Text>
-                    </Pressable>
+                    style={{ alignSelf: 'flex-start' }}
+                    />
                     {expanded && (
                       <View style={styles.expBox}>
                         {q.options.map((opt, idx) => (
@@ -810,12 +786,12 @@ export default function ImproveScreen({
                   </View>
                   <Text style={styles.remTitle}>{art.title}</Text>
                 </View>
-                <Pressable
+                  <EngageButton
+                  label="Remove"
+                  variant="dangerSoft"
+                  size="sm"
                   onPress={() => onToggleBookmarkArticle(art)}
-                  style={styles.removeBtn}
-                >
-                  <Text style={styles.removeText}>Remove</Text>
-                </Pressable>
+                />
               </Pressable>
             ))
           )}

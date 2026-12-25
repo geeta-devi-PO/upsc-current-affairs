@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   Linking,
   Modal,
@@ -13,6 +12,7 @@ import {
 import type { HtArticle } from '../types';
 import { COLORS } from '../theme';
 import { GsBadge, RelevanceBadge } from './PillBadges';
+import { EngageButton } from './InteractiveButton';
 
 interface ArticleModalProps {
   article: HtArticle | null;
@@ -183,15 +183,13 @@ export default function ArticleModal({
               <Text style={styles.remindLabel}>Add to Revision Reminders:</Text>
               <View style={styles.remindBtns}>
                 {[1, 3, 7].map((d) => (
-                  <Pressable
+                    <EngageButton
                     key={d}
+                    label={d === 1 ? 'Tomorrow' : `In ${d} days`}
+                    variant="softAmber"
+                    size="sm"
                     onPress={() => handleRemind(d)}
-                    style={styles.remindChip}
-                  >
-                    <Text style={styles.remindChipText}>
-                      {d === 1 ? 'Tomorrow' : `In ${d} days`}
-                    </Text>
-                  </Pressable>
+                  />
                 ))}
               </View>
               {remindedDays ? (
@@ -205,46 +203,41 @@ export default function ArticleModal({
           </ScrollView>
 
           <View style={styles.footer}>
-            <Pressable
+              <EngageButton
+              label={bookmarked ? 'Saved' : 'Save'}
+              icon={bookmarked ? '★' : '☆'}
+              variant={bookmarked ? 'amber' : 'outline'}
               onPress={() => onToggleBookmark(article)}
-              style={[styles.btn, bookmarked ? styles.btnActive : styles.btnOutline]}
-            >
-              <Text style={[styles.btnText, bookmarked && { color: '#FFFFFF' }]}>
-                {bookmarked ? '★ Saved' : '☆ Save'}
-              </Text>
-            </Pressable>
-
-            <Pressable
+              style={styles.footerBtn}
+            />
+            <EngageButton
+              label="AI Deep Brief"
+              icon="✨"
+              variant="softIndigo"
+              loading={enhancing}
               onPress={() => void handleEnhance()}
-              disabled={enhancing}
-              style={[styles.btn, styles.btnOutline]}
-            >
-              {enhancing ? (
-                <ActivityIndicator size="small" color={COLORS.ink} />
-              ) : (
-                <Text style={styles.btnText}>AI Deep Brief</Text>
-              )}
-            </Pressable>
-
-            <Pressable
+              style={styles.footerBtn}
+            />
+            <EngageButton
+              label="Write Mains"
+              icon="✍"
+              variant="indigo"
               onPress={() => {
                 onClose();
                 onWriteMains(article);
               }}
-              style={[styles.btn, styles.btnIndigo]}
-            >
-              <Text style={styles.btnPrimaryText}>Write Mains</Text>
-            </Pressable>
-
-            <Pressable
+              style={styles.footerBtn}
+            />
+            <EngageButton
+              label="Practice MCQs →"
+              icon="🎯"
+              variant="emerald"
               onPress={() => {
                 onClose();
                 onPracticeArticle(article);
               }}
-              style={[styles.btn, styles.btnPrimary]}
-            >
-              <Text style={styles.btnPrimaryText}>Practice MCQs →</Text>
-            </Pressable>
+            style={styles.footerBtn}
+            />
           </View>
         </View>
       </View>
@@ -429,6 +422,10 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
     backgroundColor: '#FFFFFF',
+  },
+  footerBtn: {
+    flexGrow: 1,
+    minWidth: 118,
   },
   btn: {
     flexGrow: 1,

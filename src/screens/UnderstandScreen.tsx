@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Linking,
   Platform,
   Pressable,
@@ -20,8 +19,13 @@ import type {
 } from '../types';
 import { HT_FEEDS } from '../services/htNews';
 import { TOPIC_BLUEPRINTS } from '../data/syllabusKnowledge';
-import { COLORS, GS_BADGE_STYLES } from '../theme';
+import { COLORS, GS_BADGE_STYLES, PILLAR_THEMES } from '../theme';
 import { GsBadge, RelevanceBadge } from '../components/PillBadges';
+import {
+  EngageButton,
+  FilterChip,
+  SegmentedTabs,
+} from '../components/InteractiveButton';
 
 interface UnderstandScreenProps {
   articles: HtArticle[];
@@ -164,41 +168,24 @@ export default function UnderstandScreen({
 
       {/* Sub-navigation */}
       <View style={styles.subNavRow}>
-        <View style={styles.subTabs}>
-          {(
-            [
-              { id: 'affairs', label: 'Daily Affairs' },
-              { id: 'syllabus', label: 'Syllabus & Static Map' },
-              { id: 'bulletins', label: 'Revision Bulletins' },
-            ] as const
-          ).map((item) => (
-            <Pressable
-              key={item.id}
-              onPress={() => setSubTab(item.id)}
-              style={[styles.subTab, subTab === item.id && styles.subTabActive]}
-            >
-              <Text
-                style={[styles.subTabText, subTab === item.id && styles.subTabTextActive]}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <SegmentedTabs
+          items={[
+            { id: 'affairs', label: 'Daily Affairs', icon: '📰' },
+            { id: 'syllabus', label: 'Syllabus & Static', icon: '🗺' },
+            { id: 'bulletins', label: 'Bulletins', icon: '📋' },
+          ]}
+          activeId={subTab}
+          accentColor={PILLAR_THEMES.understand.color}
+          onSelect={setSubTab}
+        />
 
-        <Pressable
+          <EngageButton
+          label={subTab === 'bulletins' ? 'Copy / Share Digest' : 'Sync Live HT'}
+          icon={subTab === 'bulletins' ? '📤' : '↻'}
+          variant={subTab === 'bulletins' ? 'emerald' : 'sky'}
+          loading={loading && subTab !== 'bulletins'}
           onPress={subTab === 'bulletins' ? () => void handleExportNotes() : onRefresh}
-          disabled={loading}
-          style={styles.actionBtn}
-        >
-          {loading && subTab !== 'bulletins' ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <Text style={styles.actionBtnText}>
-              {subTab === 'bulletins' ? 'Copy / Share Digest' : '↻ Sync Live HT'}
-            </Text>
-          )}
-        </Pressable>
+        />
       </View>
 
       {/* GS Paper filter strip */}
@@ -207,17 +194,25 @@ export default function UnderstandScreen({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chipsRow}
       >
-        {PAPER_FILTERS.map((p) => (
-          <Pressable
-            key={p}
-            onPress={() => setPaperFilter(p)}
-            style={[styles.chip, paperFilter === p && styles.chipActive]}
-          >
-            <Text style={[styles.chipText, paperFilter === p && styles.chipTextActive]}>
-              {p === 'All' ? 'All GS Papers' : p}
-            </Text>
-          </Pressable>
-        ))}
+        {PAPER_FILTERS.map((p) => {
+          const dotColor = p === 'All' ? undefined : GS_BADGE_STYLES[p].bar;
+          const accent = p === 'All' ? PILLAR_THEMES.understand.color : GS_BADGE_STYLES[p].bar;
+          const count =
+            p === 'All'
+              ? articles.length
+              : articles.filter((a) => a.gsPaper === p).length;
+          return (
+            <FilterChip
+              key={p}
+              label={p === 'All' ? 'All GS Papers' : p}
+              active={paperFilter === p}
+              accentColor={accent}
+              dotColor={dotColor}
+              badgeCount={count}
+              onPress={() => setPaperFilter(p)}
+            />
+          );
+        })}
       </ScrollView>
 
       {isDemoData && subTab === 'affairs' ? (
@@ -252,14 +247,13 @@ export default function UnderstandScreen({
               placeholderTextColor="#94A3B8"
               style={styles.searchInput}
             />
-            <Pressable
+              <EngageButton
+              label={upscOnly ? 'UPSC Relevant' : 'All Stories'}
+              icon={upscOnly ? '✓' : '🌐'}
+              variant={upscOnly ? 'emerald' : 'outline'}
+              size="md"
               onPress={() => setUpscOnly((v) => !v)}
-              style={[styles.filterToggle, upscOnly && styles.filterToggleActive]}
-            >
-              <Text style={[styles.filterToggleText, upscOnly && { color: '#FFFFFF' }]}>
-                {upscOnly ? '✓ UPSC Relevant' : 'All Stories'}
-              </Text>
-            </Pressable>
+            />
           </View>
 
           <ScrollView
@@ -267,37 +261,23 @@ export default function UnderstandScreen({
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipsRow}
           >
-            <Pressable
+              <FilterChip
+              label="All Sections"
+              badgeCount={articles.length}
+              active={selectedFeed === 'all'}
+              accentColor={COLORS.indigo}
+              compact
               onPress={() => setSelectedFeed('all')}
-              style={[styles.smallChip, selectedFeed === 'all' && styles.smallChipActive]}
-            >
-              <Text
-                style={[
-                  styles.smallChipText,
-                  selectedFeed === 'all' && styles.smallChipTextActive,
-                ]}
-              >
-                All Sections ({articles.length})
-              </Text>
-            </Pressable>
+            />
             {HT_FEEDS.map((f) => (
-              <Pressable
+                <FilterChip
                 key={f.slug}
+                label={f.label}
+                active={selectedFeed === f.slug}
+                accentColor={COLORS.indigo}
+                compact
                 onPress={() => setSelectedFeed(f.slug)}
-                style={[
-                  styles.smallChip,
-                  selectedFeed === f.slug && styles.smallChipActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.smallChipText,
-                    selectedFeed === f.slug && styles.smallChipTextActive,
-                  ]}
-                >
-                  {f.label}
-                </Text>
-              </Pressable>
+              />
             ))}
           </ScrollView>
 
@@ -371,29 +351,29 @@ export default function UnderstandScreen({
                         })}
                       </Text>
                       <View style={styles.footerActions}>
-                        <Pressable
+                          <EngageButton
+                          label="Mains"
+                          variant="softIndigo"
+                          size="sm"
                           onPress={() => onWriteMains(art)}
-                          style={styles.inlineLink}
-                        >
-                          <Text style={styles.inlineLinkIndigo}>Mains</Text>
-                        </Pressable>
-                        <Pressable
+                        />
+                        <EngageButton
+                          label="MCQs"
+                          variant="softEmerald"
+                          size="sm"
                           onPress={() =>
                             onPracticeTopic(
                               art.syllabusMapping.topicKey,
                               art.syllabusMapping.section
                             )
                           }
-                          style={styles.inlineLink}
-                        >
-                          <Text style={styles.inlineLinkAccent}>MCQs</Text>
-                        </Pressable>
-                        <Pressable
+                        />
+                        <EngageButton
+                          label="Read →"
+                          variant="sky"
+                          size="sm"
                           onPress={() => onSelectArticle(art)}
-                          style={styles.inlineLink}
-                        >
-                          <Text style={styles.inlineLinkDark}>Read →</Text>
-                        </Pressable>
+                        />
                       </View>
                     </View>
                   </View>
@@ -407,77 +387,83 @@ export default function UnderstandScreen({
       {/* SUB-VIEW 2: SYLLABUS & STATIC MAP */}
       {subTab === 'syllabus' && (
         <View style={styles.stack}>
-          {syllabusGroups.map(({ blueprint, linkedArticles }) => {
-            const gsStyle = GS_BADGE_STYLES[blueprint.paper];
-            return (
-              <View key={blueprint.topicKey} style={styles.syllabusCard}>
-                <View style={styles.sylHeader}>
-                  <View style={styles.badges}>
-                    <GsBadge paper={blueprint.paper} />
-                    <Text style={styles.codeTag}>{blueprint.syllabusCode}</Text>
-                    <Text style={styles.feedCount}>
-                      {linkedArticles.length} linked{' '}
-                      {linkedArticles.length === 1 ? 'story' : 'stories'}
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => onPracticeTopic(blueprint.topicKey, blueprint.section)}
-                    style={[styles.drillBtn, { backgroundColor: gsStyle.bar }]}
-                  >
-                    <Text style={styles.drillBtnText}>Practice Topic →</Text>
-                  </Pressable>
-                </View>
-
-                <Text style={styles.sylTitle}>{blueprint.section}</Text>
-                <Text style={styles.sylSub}>{blueprint.subtopic}</Text>
-
-                <View style={styles.sylGrid}>
-                  <View style={styles.sylCol}>
-                    <Text style={styles.miniHeading}>STATIC TEXTBOOK LINKS</Text>
-                    {blueprint.staticConnections.map((st, idx) => (
-                      <Text key={idx} style={styles.sylBullet}>
-                        ▸ <Text style={{ fontWeight: '700' }}>{st.sourceBook}</Text> —{' '}
-                        {st.chapterOrProvision}
-                      </Text>
-                    ))}
-                  </View>
-
-                  <View style={styles.sylCol}>
-                    <Text style={styles.miniHeading}>RELIABLE PRIMARY SOURCES</Text>
-                    <View style={styles.refPills}>
-                      {blueprint.primarySources.map((src, idx) => (
-                        <Pressable
-                          key={idx}
-                          onPress={() => void Linking.openURL(src.url)}
-                          style={styles.refPill}
-                        >
-                          <Text style={styles.refPillText}>{src.label} ↗</Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </View>
-                </View>
-
-                {linkedArticles.length > 0 ? (
-                  <View style={styles.linkedList}>
-                    <Text style={styles.miniHeading}>RECENT CURRENT AFFAIRS</Text>
-                    {linkedArticles.slice(0, 3).map((art) => (
-                      <Pressable
-                        key={art.id}
-                        onPress={() => onSelectArticle(art)}
-                        style={styles.linkedRow}
-                      >
-                        <Text style={styles.linkedTitle} numberOfLines={1}>
-                          • {art.title}
+              {
+                syllabusGroups.map(({ blueprint, linkedArticles }) => (
+                  <View key={blueprint.topicKey} style={styles.syllabusCard}>
+                    <View style={styles.sylHeader}>
+                      <View style={styles.badges}>
+                        <GsBadge paper={blueprint.paper} />
+                        <Text style={styles.codeTag}>{blueprint.syllabusCode}</Text>
+                        <Text style={styles.feedCount}>
+                          {linkedArticles.length} linked{' '}
+                          {linkedArticles.length === 1 ? 'story' : 'stories'}
                         </Text>
-                        <Text style={styles.linkedScore}>{art.upscScore}</Text>
-                      </Pressable>
-                    ))}
+                      </View>
+                        <EngageButton
+                    label="Practice Topic →"
+                        variant={
+                          blueprint.paper === 'GS-I'
+                            ? 'amber'
+                            : blueprint.paper === 'GS-III'
+                              ? 'emerald'
+                              : blueprint.paper === 'GS-IV'
+                                ? 'indigo'
+                                : 'sky'
+                        }
+                        size="sm"
+                        onPress={() => onPracticeTopic(blueprint.topicKey, blueprint.section)}
+                  />
+                    </View>
+
+                    <Text style={styles.sylTitle}>{blueprint.section}</Text>
+                    <Text style={styles.sylSub}>{blueprint.subtopic}</Text>
+
+                    <View style={styles.sylGrid}>
+                      <View style={styles.sylCol}>
+                        <Text style={styles.miniHeading}>STATIC TEXTBOOK LINKS</Text>
+                        {blueprint.staticConnections.map((st, idx) => (
+                          <Text key={idx} style={styles.sylBullet}>
+                            ▸ <Text style={{ fontWeight: '700' }}>{st.sourceBook}</Text> —{' '}
+                            {st.chapterOrProvision}
+                          </Text>
+                        ))}
+                      </View>
+
+                      <View style={styles.sylCol}>
+                        <Text style={styles.miniHeading}>RELIABLE PRIMARY SOURCES</Text>
+                        <View style={styles.refPills}>
+                          {blueprint.primarySources.map((src, idx) => (
+                            <Pressable
+                              key={idx}
+                              onPress={() => void Linking.openURL(src.url)}
+                              style={styles.refPill}
+                            >
+                              <Text style={styles.refPillText}>{src.label} ↗</Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                    </View>
+
+                    {linkedArticles.length > 0 ? (
+                      <View style={styles.linkedList}>
+                        <Text style={styles.miniHeading}>RECENT CURRENT AFFAIRS</Text>
+                        {linkedArticles.slice(0, 3).map((art) => (
+                          <Pressable
+                            key={art.id}
+                            onPress={() => onSelectArticle(art)}
+                            style={styles.linkedRow}
+                          >
+                            <Text style={styles.linkedTitle} numberOfLines={1}>
+                              • {art.title}
+                            </Text>
+                            <Text style={styles.linkedScore}>{art.upscScore}</Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    ) : null}
                   </View>
-                ) : null}
-              </View>
-            );
-          })}
+          ))}
         </View>
       )}
 
@@ -535,7 +521,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 16, gap: 14, maxWidth: 1140, width: '100%', alignSelf: 'center' },
   heroCard: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: PILLAR_THEMES.understand.darkBg,
     borderRadius: 20,
     padding: 20,
     flexDirection: 'row',
@@ -543,9 +529,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
   },
   heroLeft: { flex: 1, minWidth: 260, gap: 5 },
-  heroEyebrow: { color: '#34D399', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  heroEyebrow: { color: '#7DD3FC', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
   heroTitle: { color: '#FFFFFF', fontSize: 21, fontWeight: '800', lineHeight: 27 },
   heroSub: { color: '#CBD5E1', fontSize: 13, lineHeight: 19 },
   heroStats: { flexDirection: 'row', gap: 10 },

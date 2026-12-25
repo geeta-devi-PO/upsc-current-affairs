@@ -23,8 +23,13 @@ import type {
 import { generatePyqQuiz, generateUpscQuiz } from '../services/quizGenerator';
 import { PYQ_LINKED_BANK } from '../data/pyqBank';
 import MainsPracticePanel from './MainsPracticePanel';
-import { COLORS } from '../theme';
+import { COLORS, DIFFICULTY_STYLES, GS_BADGE_STYLES, PILLAR_THEMES } from '../theme';
 import { DifficultyBadge, GsBadge, PyqBadge } from '../components/PillBadges';
+import {
+  EngageButton,
+  FilterChip,
+  SegmentedTabs,
+} from '../components/InteractiveButton';
 
 interface PracticeScreenProps {
   articles: HtArticle[];
@@ -343,14 +348,13 @@ export default function PracticeScreen({
               ) : null}
             </View>
 
-            <Pressable
+              <EngageButton
+              label={isBookmarked ? 'Saved' : 'Bookmark'}
+              icon={isBookmarked ? '★' : '☆'}
+              variant={isBookmarked ? 'amber' : 'outline'}
+              size="sm"
               onPress={() => onToggleBookmarkQuestion(currentQ)}
-              style={[styles.bmBtn, isBookmarked && styles.bmBtnActive]}
-            >
-              <Text style={[styles.bmBtnText, isBookmarked && { color: '#FFFFFF' }]}>
-                {isBookmarked ? '★ Saved' : '☆ Bookmark'}
-              </Text>
-            </Pressable>
+            />
           </View>
 
           {currentQ.pyqRef ? (
@@ -396,16 +400,27 @@ export default function PracticeScreen({
                     if (showInstant) return;
                     setAnswers((prev) => ({ ...prev, [currentQ.id]: oIdx }));
                   }}
-                  style={[styles.optionBtn, lockStyle]}
+                  style={({ pressed }) => [
+                    styles.optionBtn,
+                    lockStyle,
+                    { transform: [{ scale: pressed && !showInstant ? 0.985 : 1 }] },
+                  ]}
                 >
-                  <Text
+                  <View
                     style={[
-                      styles.optionLetter,
-                      darkText && { color: '#FFFFFF' },
+                      styles.optionLetterPill,
+                      darkText && { backgroundColor: 'rgba(255,255,255,0.22)', borderColor: 'rgba(255,255,255,0.35)' },
                     ]}
                   >
-                    {String.fromCharCode(65 + oIdx)}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.optionLetter,
+                        darkText && { color: '#FFFFFF' },
+                      ]}
+                    >
+                      {String.fromCharCode(65 + oIdx)}
+                    </Text>
+                  </View>
                   <Text
                     style={[
                       styles.optionText,
@@ -415,38 +430,38 @@ export default function PracticeScreen({
                     {opt}
                   </Text>
                 </Pressable>
-              );
+          );
             })}
-          </View>
-
-          {showInstant ? renderOptionExplanations(currentQ, selectedOpt) : null}
-
-          <View style={styles.navRow}>
-            <Pressable
-              onPress={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-              disabled={currentIndex === 0}
-              style={[styles.outlineBtn, currentIndex === 0 && { opacity: 0.4 }]}
-            >
-              <Text style={styles.outlineBtnText}>← Previous</Text>
-            </Pressable>
-
-            {currentIndex < questions.length - 1 ? (
-              <Pressable
-                onPress={() => setCurrentIndex((i) => i + 1)}
-                style={styles.primaryBtn}
-              >
-                <Text style={styles.primaryBtnText}>Next →</Text>
-              </Pressable>
-            ) : (
-              <Pressable onPress={() => void finishQuiz()} style={styles.finishBtn}>
-                <Text style={styles.primaryBtnText}>
-                  Submit ({answeredCount}/{questions.length})
-                </Text>
-              </Pressable>
-            )}
-          </View>
         </View>
-      </ScrollView>
+
+        {showInstant ? renderOptionExplanations(currentQ, selectedOpt) : null}
+
+        <View style={styles.navRow}>
+            <EngageButton
+              label="Previous"
+            icon="←"
+            variant="outline"
+            disabled={currentIndex === 0}
+            onPress={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+            />
+
+          {currentIndex < questions.length - 1 ? (
+              <EngageButton
+                label="Next Question →"
+              variant="indigo"
+              onPress={() => setCurrentIndex((i) => i + 1)}
+            />
+            ) : (
+              <EngageButton
+                label={`Submit Quiz (${answeredCount}/${questions.length})`}
+                icon="✓"
+                variant="emerald"
+                onPress={() => void finishQuiz()}
+              />
+          )}
+        </View>
+      </View>
+      </ScrollView >
     );
   }
 
@@ -470,20 +485,22 @@ export default function PracticeScreen({
             Time: {formatDuration(elapsedSec)} · Unanswered: {unanswered}. Every wrong answer has been queued in Pillar 3 (Improve) for weak-topic analysis and spaced revision!
           </Text>
           <View style={styles.scoreActions}>
-            <Pressable onPress={() => setQuestions([])} style={styles.outlineLightBtn}>
-              <Text style={styles.outlineLightText}>Back to Practice</Text>
-            </Pressable>
-            <Pressable
+              <EngageButton
+              label="Back to Practice"
+              variant="ghostLight"
+              onPress={() => setQuestions([])}
+            />
+            <EngageButton
+              label="Retake This Set"
+              icon="↻"
+              variant="emerald"
               onPress={() => {
                 setAnswers({});
                 setSubmitted(false);
                 setCurrentIndex(0);
                 setElapsedSec(0);
               }}
-              style={styles.accentBtn}
-            >
-              <Text style={styles.primaryBtnText}>Retake This Set</Text>
-            </Pressable>
+            />
           </View>
         </View>
 
@@ -554,27 +571,16 @@ export default function PracticeScreen({
         </Text>
       </View>
 
-      <View style={styles.subTabs}>
-        {(
-          [
-            { id: 'daily', label: 'Daily MCQs' },
-            { id: 'pyq', label: `PYQ-Linked (${PYQ_LINKED_BANK.length})` },
-            { id: 'mains', label: 'Mains Answer Writing' },
-          ] as const
-        ).map((tab) => (
-          <Pressable
-            key={tab.id}
-            onPress={() => setSubTab(tab.id)}
-            style={[styles.subTab, subTab === tab.id && styles.subTabActive]}
-          >
-            <Text
-              style={[styles.subTabText, subTab === tab.id && styles.subTabTextActive]}
-            >
-              {tab.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <SegmentedTabs
+        items={[
+          { id: 'daily', label: 'Daily MCQs', icon: '⚡' },
+          { id: 'pyq', label: 'PYQ-Linked', icon: '🏛', badge: PYQ_LINKED_BANK.length },
+          { id: 'mains', label: 'Mains Writing', icon: '✍' },
+        ]}
+        activeId={subTab}
+        accentColor={PILLAR_THEMES.practice.color}
+        onSelect={setSubTab}
+      />
 
       {subTab === 'daily' && (
         <View style={styles.setupCard}>
@@ -584,15 +590,16 @@ export default function PracticeScreen({
             <Text style={styles.optionLabel}>GS Paper Focus</Text>
             <View style={styles.chipsWrap}>
               {PAPER_FILTERS.map((p) => (
-                <Pressable
+                  <FilterChip
                   key={p}
+                  label={p === 'All' ? 'All Papers' : p}
+                  active={gsFilter === p}
+                  dotColor={p === 'All' ? undefined : GS_BADGE_STYLES[p].bar}
+                  accentColor={
+                    p === 'All' ? PILLAR_THEMES.practice.color : GS_BADGE_STYLES[p].bar
+                  }
                   onPress={() => setGsFilter(p)}
-                  style={[styles.chip, gsFilter === p && styles.chipActive]}
-                >
-                  <Text style={[styles.chipText, gsFilter === p && styles.chipTextActive]}>
-                    {p === 'All' ? 'All Papers' : p}
-                  </Text>
-                </Pressable>
+                />
               ))}
             </View>
           </View>
@@ -601,21 +608,28 @@ export default function PracticeScreen({
             <Text style={styles.optionLabel}>Difficulty Level</Text>
             <View style={styles.chipsWrap}>
               {DIFFICULTY_FILTERS.map((d) => (
-                <Pressable
+                  <FilterChip
                   key={d}
-                  onPress={() => setDifficulty(d)}
-                  style={[styles.chip, difficulty === d && styles.chipIndigo]}
-                >
-                  <Text
-                    style={[styles.chipText, difficulty === d && styles.chipTextActive]}
-                  >
-                    {d === 'Mixed'
-                      ? 'Mixed (Easy → Hard)'
-                      : d === 'Hard'
-                        ? 'Hard (How many...)'
-                        : d}
-                  </Text>
-                </Pressable>
+                  label={
+                      d === 'Mixed'
+                        ? 'Mixed (Easy → Hard)'
+                        : d === 'Hard'
+                          ? 'Hard (How many...)'
+                        : d
+                  }
+              active={difficulty === d}
+              dotColor={d === 'Mixed' ? '#6366F1' : DIFFICULTY_STYLES[d].dot}
+              accentColor={
+                d === 'Mixed'
+                  ? PILLAR_THEMES.practice.color
+                  : d === 'Easy'
+                    ? COLORS.accent
+                    : d === 'Moderate'
+                      ? COLORS.amber
+                      : COLORS.red
+              }
+              onPress={() => setDifficulty(d)}
+                />
               ))}
             </View>
           </View>
@@ -624,29 +638,21 @@ export default function PracticeScreen({
             <Text style={styles.optionLabel}>Question Count &amp; PYQ Blend</Text>
             <View style={styles.chipsWrap}>
               {([5, 10, 15] as const).map((cnt) => (
-                <Pressable
+                  <FilterChip
                   key={cnt}
+                  label={`${cnt} Qs`}
+                  active={questionCount === cnt}
+                  accentColor={COLORS.primary}
                   onPress={() => setQuestionCount(cnt)}
-                  style={[styles.chip, questionCount === cnt && styles.chipActive]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      questionCount === cnt && styles.chipTextActive,
-                    ]}
-                  >
-                    {cnt} Qs
-                  </Text>
-                </Pressable>
+                />
               ))}
-              <Pressable
+                <FilterChip
+                label={includePyqMix ? 'Blend PYQ-Linked' : 'Current Affairs Only'}
+                icon={includePyqMix ? '✓' : '📰'}
+                active={includePyqMix}
+                accentColor={COLORS.accent}
                 onPress={() => setIncludePyqMix((v) => !v)}
-                style={[styles.chip, includePyqMix && styles.chipAccent]}
-              >
-                <Text style={[styles.chipText, includePyqMix && styles.chipTextActive]}>
-                  {includePyqMix ? '✓ Blend PYQ-Linked' : 'Current Affairs Only'}
-                </Text>
-              </Pressable>
+              />
             </View>
           </View>
 
@@ -656,9 +662,14 @@ export default function PracticeScreen({
             </Text>
           </View>
 
-          <Pressable onPress={startDailyQuiz} style={styles.startBtn}>
-            <Text style={styles.startBtnText}>Start Daily MCQ Session →</Text>
-          </Pressable>
+          <EngageButton
+            label="Start Daily MCQ Session →"
+            icon="🚀"
+            variant="indigo"
+            size="lg"
+            fullWidth
+            onPress={startDailyQuiz}
+          />
         </View>
       )}
 
@@ -667,44 +678,47 @@ export default function PracticeScreen({
           <View style={styles.pyqFilterCard}>
             <View style={styles.chipsWrap}>
               {PAPER_FILTERS.map((p) => (
-                <Pressable
+                  <FilterChip
                   key={p}
+                  label={p === 'All' ? 'All Papers' : p}
+                  active={gsFilter === p}
+                  dotColor={p === 'All' ? undefined : GS_BADGE_STYLES[p].bar}
+                  accentColor={
+                    p === 'All' ? PILLAR_THEMES.practice.color : GS_BADGE_STYLES[p].bar
+                  }
                   onPress={() => setGsFilter(p)}
-                  style={[styles.chip, gsFilter === p && styles.chipActive]}
-                >
-                  <Text style={[styles.chipText, gsFilter === p && styles.chipTextActive]}>
-                    {p === 'All' ? 'All Papers' : p}
-                  </Text>
-                </Pressable>
+                />
               ))}
             </View>
             <View style={styles.chipsWrap}>
               {DIFFICULTY_FILTERS.map((d) => (
-                <Pressable
+                  <FilterChip
                   key={d}
+                  label={d}
+                  active={difficulty === d}
+                  dotColor={d === 'Mixed' ? '#6366F1' : DIFFICULTY_STYLES[d].dot}
+                  accentColor={
+                    d === 'Mixed'
+                      ? PILLAR_THEMES.practice.color
+                      : d === 'Easy'
+                        ? COLORS.accent
+                        : d === 'Moderate'
+                          ? COLORS.amber
+                          : COLORS.red
+                  }
                   onPress={() => setDifficulty(d)}
-                  style={[styles.chip, difficulty === d && styles.chipIndigo]}
-                >
-                  <Text
-                    style={[styles.chipText, difficulty === d && styles.chipTextActive]}
-                  >
-                    {d}
-                  </Text>
-                </Pressable>
+                />
               ))}
             </View>
-            <Pressable
-              onPress={startPyqSession}
+              <EngageButton
+              label={`Attempt ${previewPyqList.length} PYQ-Linked Questions →`}
+              icon="🏛"
+              variant="indigo"
+              size="lg"
+              fullWidth
               disabled={previewPyqList.length === 0}
-              style={[
-                styles.startBtn,
-                previewPyqList.length === 0 && { opacity: 0.45 },
-              ]}
-            >
-              <Text style={styles.startBtnText}>
-                Attempt {previewPyqList.length} PYQ-Linked Questions →
-              </Text>
-            </Pressable>
+              onPress={startPyqSession}
+            />
           </View>
 
           {previewPyqList.map((q) => {
@@ -734,16 +748,18 @@ export default function PracticeScreen({
                     {idx + 1}. {st}
                   </Text>
                 ))}
-                <Pressable
-                  onPress={() => setExpandedPyqId(expanded ? null : q.id)}
-                  style={styles.revealBtn}
-                >
-                  <Text style={styles.revealBtnText}>
-                    {expanded
+                  <EngageButton
+                  label={
+                    expanded
                       ? 'Hide Answer & Option Explanations'
-                      : 'Peek Answer & All 4 Option Explanations'}
-                  </Text>
-                </Pressable>
+                      : 'Peek Answer & All 4 Option Explanations'
+                  }
+                  icon={expanded ? '▴' : '💡'}
+                  variant={expanded ? 'outline' : 'softIndigo'}
+                  size="sm"
+                  onPress={() => setExpandedPyqId(expanded ? null : q.id)}
+                style={{ alignSelf: 'flex-start' }}
+                />
                 {expanded ? renderOptionExplanations(q) : null}
               </View>
             );
@@ -942,7 +958,17 @@ const styles = StyleSheet.create({
   optionSelected: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   optionRight: { backgroundColor: COLORS.accent, borderColor: COLORS.accent },
   optionWrong: { backgroundColor: COLORS.red, borderColor: COLORS.red },
-  optionLetter: { width: 22, fontSize: 13, fontWeight: '800', color: COLORS.muted },
+  optionLetterPill: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  optionLetter: { fontSize: 12.5, fontWeight: '800', color: COLORS.inkSoft },
   optionText: { flex: 1, fontSize: 13.5, color: COLORS.ink, lineHeight: 20, fontWeight: '600' },
   optExpBox: {
     backgroundColor: COLORS.surfaceMuted,

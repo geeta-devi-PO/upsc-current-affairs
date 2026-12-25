@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import type { StudySettings } from '../types';
 import { COLORS } from '../theme';
+import { EngageButton, FilterChip } from './InteractiveButton';
 
 interface SettingsModalProps {
   visible: boolean;
@@ -77,15 +78,14 @@ export default function SettingsModal({
               <Text style={styles.label}>Daily MCQ Target</Text>
               <View style={styles.chipRow}>
                 {[10, 15, 20, 30].map((cnt) => (
-                  <Pressable
+                    <FilterChip
                     key={cnt}
+                    label={`${cnt} Qs/day`}
+                    active={goal === cnt}
+                    accentColor={COLORS.accent}
+                    compact
                     onPress={() => setGoal(cnt)}
-                    style={[styles.chip, goal === cnt && styles.chipActive]}
-                  >
-                    <Text style={[styles.chipText, goal === cnt && styles.chipTextActive]}>
-                      {cnt} Qs/day
-                    </Text>
-                  </Pressable>
+                  />
                 ))}
               </View>
             </View>
@@ -94,20 +94,14 @@ export default function SettingsModal({
               <Text style={styles.label}>Preferred Daily Revision Slot</Text>
               <View style={styles.chipRow}>
                 {['06:30', '07:30', '18:00', '21:00'].map((slot) => (
-                  <Pressable
+                    <FilterChip
                     key={slot}
+                    label={slot}
+                    active={reminderTime === slot}
+                    accentColor={COLORS.indigo}
+                    compact
                     onPress={() => setReminderTime(slot)}
-                    style={[styles.chip, reminderTime === slot && styles.chipActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        reminderTime === slot && styles.chipTextActive,
-                      ]}
-                    >
-                      {slot}
-                    </Text>
-                  </Pressable>
+                  />
                 ))}
               </View>
             </View>
@@ -160,12 +154,13 @@ export default function SettingsModal({
           </ScrollView>
 
           <View style={styles.footer}>
-            <Pressable onPress={onClose} style={styles.cancelBtn}>
-              <Text style={styles.cancelText}>Cancel</Text>
-            </Pressable>
-            <Pressable onPress={() => void handleSave()} style={styles.saveBtn}>
-              <Text style={styles.saveText}>Save Settings</Text>
-            </Pressable>
+            <EngageButton label="Cancel" variant="outline" onPress={onClose} />
+            <EngageButton
+              label="Save Settings"
+              icon="✓"
+              variant="emerald"
+              onPress={() => void handleSave()}
+            />
           </View>
         </View>
       </View>
